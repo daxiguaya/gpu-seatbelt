@@ -1,12 +1,24 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import httpx
 from fastapi.testclient import TestClient
 
 from gpu_seatbelt.gate import StrataRequestGate
 from gpu_seatbelt.proxy import create_proxy_app
+
+
+class BytesStream(httpx.AsyncByteStream):
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    async def __aiter__(self):
+        yield self.body
+
+    async def aclose(self) -> None:
+        return None
 
 
 def test_proxy_preserves_sse_and_releases_gate_after_stream() -> None:
@@ -38,7 +50,11 @@ def test_proxy_preserves_sse_and_releases_gate_after_stream() -> None:
 
 def test_proxy_gates_generation_but_allows_status_reads() -> None:
     async def upstream_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"path": request.url.path})
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            stream=BytesStream(json.dumps({"path": request.url.path}).encode()),
+        )
 
     upstream_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
     gate = StrataRequestGate(request_wait_timeout=0.02, initially_open=False)
