@@ -28,8 +28,9 @@ def test_lock_is_exclusive_across_processes(tmp_path) -> None:
         if process.is_alive():
             process.terminate()
             process.join()
-    with InterProcessLock(path).acquire(timeout=1):
-        pass
+    lock = InterProcessLock(path)
+    with lock:
+        assert lock.path.exists()
 
 
 def test_lock_rejects_double_acquire(tmp_path) -> None:
