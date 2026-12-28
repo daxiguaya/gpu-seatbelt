@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gpu-seatbelt"
+version = "0.1.0"
+description = "Safe GPU resource orchestration for Strata and ComfyUI on Windows"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "TBD" }
+authors = [
+  { name = "GPU Seatbelt contributors" }
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff>=0.9",
+  "mypy>=1.14",
+]
+
+[project.scripts]
+gpu-seatbelt = "gpu_seatbelt.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gpu_seatbelt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
