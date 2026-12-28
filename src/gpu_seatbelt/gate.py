@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Protocol
 
 
 class GateError(RuntimeError):
@@ -33,6 +34,16 @@ class GateLease:
                 return
             self._released = True
             await self._gate._leave()
+
+
+class RequestGate(Protocol):
+    """Control surface shared by local and remote proxy admission gates."""
+
+    def close_now(self) -> None: ...
+
+    async def close_and_drain(self, *, timeout: float = 120.0) -> None: ...
+
+    async def open(self) -> None: ...
 
 
 class StrataRequestGate:
