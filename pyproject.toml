@@ -19,6 +19,8 @@ dev = [
   "pytest-cov>=6.0",
   "ruff>=0.9",
   "mypy>=1.14",
+  "fastapi>=0.115",
+  "httpx>=0.28",
 ]
 
 [project.scripts]
