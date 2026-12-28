@@ -30,8 +30,9 @@ def test_guard_wraps_executor_and_preserves_result() -> None:
 
 
 def test_guard_install_is_idempotent() -> None:
-    class AnotherFakeExecutor(FakeExecutor):
-        pass
+    class AnotherFakeExecutor:
+        async def execute_async(self, value: str) -> str:
+            return value
 
     coordinator = FakeCoordinator()
     first = ComfyUIGuard()
