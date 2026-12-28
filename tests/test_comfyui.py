@@ -59,3 +59,32 @@ def test_unknown_queue_schema_is_not_assumed_idle() -> None:
 def test_memory_metric_requires_cuda_device() -> None:
     with pytest.raises(ComfyUIAdapterError, match="No CUDA"):
         _cuda_free_mib({"devices": [{"type": "cpu", "vram_free": 123}]})
+
+
+def test_guard_queue_safe_callback_replaces_empty_queue_check() -> None:
+    stats = [
+        {"devices": [{"type": "cuda", "torch_vram_free": 2 * 1024 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 3 * 1024 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 3 * 1024 * _MIB}]},
+    ]
+    calls = []
+
+    def transport(method, url, body, timeout):
+        calls.append(url)
+        if url.endswith("/system_stats"):
+            return stats.pop(0)
+        raise AssertionError("the Guard-safe path must not poll /queue")
+
+    async def safe() -> bool:
+        return True
+
+    adapter = ComfyUIAdapter(
+        enabled=True, poll_interval=0.001, transport=transport
+    )
+    result = asyncio.run(
+        adapter.free_models_and_verify(
+            minimum_free_increase_mib=512, timeout=1, queue_safe=safe
+        )
+    )
+    assert _cuda_free_mib(result) == 3 * 1024
+    assert all(not url.endswith("/queue") for url in calls)
