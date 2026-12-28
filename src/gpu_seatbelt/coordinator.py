@@ -160,7 +160,7 @@ class HandoffCoordinator:
     async def _close_gate_best_effort(self) -> None:
         try:
             await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
-        except Exception:
+        except Exception:  # noqa: BLE001
             # The durable FAULTED journal keeps restarts closed if the control
             # endpoint itself is unavailable during this recovery attempt.
             return
