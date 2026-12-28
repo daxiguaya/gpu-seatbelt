@@ -136,11 +136,13 @@ class HandoffCoordinator:
             if self.machine.state is not SeatState.FAULTED:
                 self.machine.fault("handoff cancelled; GPU ownership is uncertain")
                 self._persist_state()
+            await self._close_gate_best_effort()
             raise
         except Exception as exc:
             if self.machine.state is not SeatState.FAULTED:
                 self.machine.fault(f"handoff aborted: {type(exc).__name__}: {exc}")
                 self._persist_state()
+            await self._close_gate_best_effort()
             raise HandoffFailed(f"GPU handoff faulted in {self.machine.state.value}") from exc
         if workload_error is not None:
             raise workload_error
@@ -154,6 +156,14 @@ class HandoffCoordinator:
         if self.machine.state is not SeatState.FAULTED:
             self.machine.fault(reason)
         self._persist_state()
+
+    async def _close_gate_best_effort(self) -> None:
+        try:
+            await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
+        except Exception:
+            # The durable FAULTED journal keeps restarts closed if the control
+            # endpoint itself is unavailable during this recovery attempt.
+            return
 
     def persist_stable_state(self) -> None:
         if self.machine.state is not SeatState.STRATA_ACTIVE:
