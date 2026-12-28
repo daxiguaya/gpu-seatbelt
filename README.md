@@ -10,7 +10,7 @@ GPU Seatbelt coordinates workloads that need exclusive or carefully managed acce
 
 The initial goal is to let Strata retain its loaded model while temporarily yielding Expert Cache VRAM to ComfyUI, then restore the cache when GPU ownership returns to Strata.
 
-> **Status: design / early development.** No production-ready coordinator, proxy, or ComfyUI hook is available yet. Do not point a live workload at this project until the relevant integration is implemented and tested.
+> **Status: early development.** A fail-closed coordinator core, cross-process lock, opt-in Strata VRAM adapter, and opt-in ComfyUI queue/release adapter are implemented with simulated tests. They are not yet wired into a running proxy or ComfyUI Guard. Do not use them to manage a live shared-GPU workload yet.
 
 ## Design goals
 
@@ -24,13 +24,13 @@ The initial goal is to let Strata retain its loaded model while temporarily yiel
 - Keep orchestration outside Open WebUI's installed package.
 - Fail closed: uncertain ownership or failed verification must block the next GPU handoff.
 
-## Planned architecture
+## Architecture (implementation status)
 
-1. **Coordinator** — owns the state machine, cross-process lock, timeouts, and transition journal.
-2. **Strata API Proxy** — gates generation requests, preserves streaming responses, and tracks in-flight requests.
-3. **Strata Elastic adapter** — calls `POST /v1/vram` with explicit reserve values and verifies Strata status.
-4. **ComfyUI Guard / adapter** — announces jobs before GPU execution and reports queue state.
-5. **ComfyUI adapter** — drains the queue, calls `POST /free`, and verifies that resources were actually released.
+1. **Coordinator core** — implemented state machine, OS-managed cross-process lock, and atomic persisted ownership state. It faults closed after an interrupted handoff.
+2. **Strata Elastic adapter** — implemented with explicit opt-in; verifies in-flight count, observed Expert Cache reduction, and free-VRAM threshold.
+3. **ComfyUI adapter** — implemented with explicit opt-in; waits for empty running/pending queues, calls `POST /free`, and verifies a configured CUDA free-memory increase.
+4. **Strata API Proxy** — not implemented; still required to gate generation requests, preserve SSE streams, and track in-flight requests.
+5. **ComfyUI Guard** — not implemented; still required to announce GPU work before execution/model staging.
 
 See [Architecture](docs/architecture.md), [Development Plan](docs/development-plan.md), and [Read-only diagnostics](docs/read-only-diagnostics.md).
 
@@ -52,7 +52,7 @@ The first development target is a Windows 11 workstation with an RTX 4080 16 GB,
 
 ## Development
 
-The project is being bootstrapped with Python. The first milestone is a read-only diagnostic and state-observation layer. Mutating actions (VRAM yield/restore and ComfyUI free) will be added only after their preconditions, timeouts, and verification rules are covered by tests.
+The Python package currently includes read-only diagnostics and opt-in resource adapters. Mutating operations remain disabled by default and are not connected to Open WebUI or ComfyUI execution. Live API schemas, telemetry behavior, proxy routing, Guard compatibility, and end-to-end image delivery still require validation on the target workstation.
 
 See `pyproject.toml` for the supported Python version and development commands.
 
