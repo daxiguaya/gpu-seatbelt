@@ -19,7 +19,7 @@ from gpu_seatbelt.probes import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gpu-seatbelt",
-        description="Read-only diagnostics for shared-GPU workloads.",
+        description="Diagnostics and local proxy for shared-GPU workloads.",
     )
     parser.add_argument("--version", action="version", version="gpu-seatbelt 0.1.0")
     subparsers = parser.add_subparsers(dest="command")
@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--state-file",
         default=os.environ.get(
             "GPU_SEATBELT_STATE_FILE",
-            r"E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.lock.state.json",
+            r"E:/AI/Data/GPUSeatbelt/gpu-seatbelt.lock.state.json",
         ),
         help="shared coordinator state journal; non-active or invalid state starts closed",
     )
