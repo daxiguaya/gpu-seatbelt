@@ -104,14 +104,20 @@ class HandoffCoordinator:
             )
             self._session_active = True
         except asyncio.CancelledError:
-            await self._fault_and_close("ComfyUI session start cancelled")
-            self._release_session_locks()
+            try:
+                await self._fault_and_close("ComfyUI session start cancelled")
+            finally:
+                self._release_session_locks()
             raise
         except Exception as exc:
-            await self._fault_and_close(
-                f"ComfyUI session start failed: {type(exc).__name__}: {exc}"
-            )
-            self._release_session_locks()
+            try:
+                await self._fault_and_close(
+                    f"ComfyUI session start failed: {type(exc).__name__}: {exc}"
+                )
+            finally:
+                # A failed journal write must never strand the in-process or
+                # OS lock. The gate is closed best-effort by _fault_and_close.
+                self._release_session_locks()
             if isinstance(exc, HandoffFailed):
                 raise
             raise HandoffFailed(f"GPU handoff faulted in {self.machine.state.value}") from exc
@@ -133,8 +139,10 @@ class HandoffCoordinator:
 
     async def abort_comfyui_session(self, reason: str) -> None:
         """Fault and close the session after an executor-level exception."""
-        await self._fault_and_close(reason)
-        self._release_session_locks()
+        try:
+            await self._fault_and_close(reason)
+        finally:
+            self._release_session_locks()
 
     async def end_comfyui_session(self) -> None:
         """Release ComfyUI only after its worker has completed queued cleanup."""
