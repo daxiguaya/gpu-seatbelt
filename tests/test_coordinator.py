@@ -78,7 +78,9 @@ def test_fault_is_persisted_and_blocks_new_coordinator(tmp_path) -> None:
         asyncio.run(first.run_comfyui_window(make_step()))
     assert first.state_path.exists()
 
-    second = HandoffCoordinator(InterProcessLock(lock_path), steps, StrataRequestGate())
+    second_gate = StrataRequestGate()
+    second = HandoffCoordinator(InterProcessLock(lock_path), steps, second_gate)
     assert second.machine.state is SeatState.FAULTED
+    assert second_gate.accepting is False
     with pytest.raises(HandoffFailed):
         asyncio.run(second.run_comfyui_window(make_step()))
