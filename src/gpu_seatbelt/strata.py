@@ -88,6 +88,27 @@ class StrataElasticAdapter:
     async def read_status(self) -> JsonObject:
         return await self._request("GET", "/v1/status")
 
+    @property
+    def baseline_cache_mib(self) -> float | None:
+        return self._baseline_cache_mib
+
+    async def wait_until_idle(self, *, timeout: float = 120.0) -> JsonObject:
+        return await self._wait_for(
+            lambda status: _number(status, "in_flight") == 0,
+            timeout,
+            "Strata still has in-flight requests",
+        )
+
+    async def is_cache_restored(self, *, minimum_ratio: float = 0.9) -> bool:
+        if self._baseline_cache_mib is None:
+            raise StrataAdapterError("capture the initial Strata cache baseline first")
+        status = await self.read_status()
+        return (
+            _number(status, "in_flight") == 0
+            and _number(status, "expert_cache_mib")
+            >= self._baseline_cache_mib * minimum_ratio
+        )
+
     async def capture_baseline(self) -> float:
         status = await self.read_status()
         cache = _number(status, "expert_cache_mib")
