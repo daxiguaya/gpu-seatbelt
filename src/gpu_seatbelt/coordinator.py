@@ -75,23 +75,16 @@ class HandoffCoordinator:
         """Close Strata admission, drain it, yield cache, and grant ComfyUI."""
         await self._async_lock.acquire()
         try:
-            acquire_task = asyncio.create_task(
-                asyncio.to_thread(self.lock.acquire, self.lock_timeout)
-            )
-            try:
-                await asyncio.shield(acquire_task)
-            except asyncio.CancelledError:
-                try:
-                    await acquire_task
-                except TimeoutError:
-                    pass
-                else:
-                    self.lock.release()
-                raise
-            except Exception as exc:
-                raise HandoffFailed("another process owns the GPU handoff lock") from exc
+            await self._acquire_process_lock()
+        except asyncio.CancelledError:
+            self._async_lock.release()
+            raise
+        except Exception as exc:
+            self._async_lock.release()
+            raise HandoffFailed("another process owns the GPU handoff lock") from exc
 
-            self._process_lock_acquired = True
+        self._process_lock_acquired = True
+        try:
             self.machine = SeatStateMachine(self._read_persisted_state())
             if self.machine.state is not SeatState.STRATA_ACTIVE:
                 await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
@@ -122,6 +115,26 @@ class HandoffCoordinator:
             if isinstance(exc, HandoffFailed):
                 raise
             raise HandoffFailed(f"GPU handoff faulted in {self.machine.state.value}") from exc
+
+    async def _acquire_process_lock(self) -> None:
+        acquire_task = asyncio.create_task(
+            asyncio.to_thread(self.lock.acquire, self.lock_timeout)
+        )
+        try:
+            await asyncio.shield(acquire_task)
+        except asyncio.CancelledError:
+            try:
+                await acquire_task
+            except TimeoutError:
+                pass
+            else:
+                self.lock.release()
+            raise
+
+    async def abort_comfyui_session(self, reason: str) -> None:
+        """Fault and close the session after an executor-level exception."""
+        await self._fault_and_close(reason)
+        self._release_session_locks()
 
     async def end_comfyui_session(self) -> None:
         """Release ComfyUI only after its worker has completed queued cleanup."""
