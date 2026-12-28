@@ -26,7 +26,7 @@ The initial goal is to let Strata retain its loaded model while temporarily yiel
 
 ## Architecture (implementation status)
 
-1. **Coordinator core** — implemented state machine, OS-managed cross-process lock, and atomic persisted ownership state. It faults closed after an interrupted handoff.
+1. **Coordinator core** — implemented state machine, OS-managed cross-process lock, atomic persisted ownership state, and a bounded Strata request gate. It faults closed after an interrupted handoff.
 2. **Strata Elastic adapter** — implemented with explicit opt-in; verifies in-flight count, observed Expert Cache reduction, and free-VRAM threshold.
 3. **ComfyUI adapter** — implemented with explicit opt-in; waits for empty running/pending queues, calls `POST /free`, and verifies a configured CUDA free-memory increase.
 4. **Strata API Proxy** — not implemented; still required to gate generation requests, preserve SSE streams, and track in-flight requests.
