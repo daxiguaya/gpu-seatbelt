@@ -83,7 +83,13 @@ class ComfyUIGuard:
             guard._active_workflows += 1
             try:
                 return await original_execute(executor, *args, **kwargs)
-            except BaseException as exc:
+            except asyncio.CancelledError as exc:
+                guard._releasing = True
+                await coordinator.abort_comfyui_session(
+                    f"PromptExecutor cancelled: {type(exc).__name__}: {exc}"
+                )
+                raise
+            except Exception as exc:  # noqa: BLE001
                 guard._releasing = True
                 try:
                     await coordinator.abort_comfyui_session(
