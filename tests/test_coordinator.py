@@ -108,3 +108,28 @@ def test_workload_exception_restores_strata_before_propagating(tmp_path) -> None
         asyncio.run(coordinator.run_comfyui_window(workload))
     assert coordinator.machine.state is SeatState.STRATA_ACTIVE
     assert gate.accepting is True
+
+
+def test_gate_open_failure_is_reclosed_and_faulted(tmp_path) -> None:
+    class UncertainOpenGate(StrataRequestGate):
+        async def open(self) -> None:
+            await super().open()
+            raise RuntimeError("open acknowledgement lost")
+
+    gate = UncertainOpenGate()
+    steps = HandoffSteps(
+        drain_strata=make_step(),
+        yield_strata=make_step(),
+        verify_comfyui_ready=make_step(),
+        drain_comfyui=make_step(),
+        release_comfyui=make_step(),
+        restore_strata=make_step(),
+        verify_strata_ready=make_step(),
+    )
+    coordinator = HandoffCoordinator(
+        InterProcessLock(tmp_path / "gpu.lock"), steps, gate
+    )
+    with pytest.raises(HandoffFailed):
+        asyncio.run(coordinator.run_comfyui_window(make_step()))
+    assert coordinator.machine.state is SeatState.FAULTED
+    assert gate.accepting is False
