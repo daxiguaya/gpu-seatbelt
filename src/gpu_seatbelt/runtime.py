@@ -123,7 +123,9 @@ def _write_fault_state(config: RuntimeConfig, reason: str) -> None:
         raise
 
 
-def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime:
+def build_runtime(
+    config: RuntimeConfig, executor_class: type, queue_class: type
+) -> HandoffRuntime:
     strata = StrataElasticAdapter(config.strata_url, enabled=True)
     comfyui = ComfyUIAdapter(config.comfyui_url, enabled=True)
     proxy_gate = ProxyGateClient(config.proxy_control_url, token=config.proxy_control_token)
@@ -192,7 +194,7 @@ def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime
         state_path=config.state_path,
     )
     try:
-        guard.install(executor_class, coordinator)
+        guard.install(executor_class, queue_class, coordinator)
     except Exception as exc:
         coordinator.mark_faulted(
             f"ComfyUI Guard installation failed: {type(exc).__name__}: {exc}"
@@ -201,5 +203,7 @@ def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime
     return HandoffRuntime(coordinator, guard, strata, comfyui, proxy_gate)
 
 
-def install_from_config(path: str | Path, executor_class: type) -> HandoffRuntime:
-    return build_runtime(load_runtime_config(path), executor_class)
+def install_from_config(
+    path: str | Path, executor_class: type, queue_class: type
+) -> HandoffRuntime:
+    return build_runtime(load_runtime_config(path), executor_class, queue_class)
