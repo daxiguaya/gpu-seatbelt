@@ -109,7 +109,12 @@ class HandoffCoordinator:
             self._transition(
                 SeatState.STRATA_ACTIVE, "verified Strata GPU ownership restored", verified=True
             )
-        except BaseException as exc:
+        except asyncio.CancelledError:
+            if self.machine.state is not SeatState.FAULTED:
+                self.machine.fault("handoff cancelled; GPU ownership is uncertain")
+                self._persist_state()
+            raise
+        except Exception as exc:
             if self.machine.state is not SeatState.FAULTED:
                 self.machine.fault(f"handoff aborted: {type(exc).__name__}: {exc}")
                 self._persist_state()
