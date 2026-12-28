@@ -96,6 +96,7 @@ class HandoffCoordinator:
                 self.lock.release()
 
     async def _handoff(self, workload: AsyncWorkload) -> None:
+        workload_error: BaseException | None = None
         try:
             self._transition(SeatState.STRATA_DRAINING, "block new work and drain Strata")
             await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
@@ -108,7 +109,12 @@ class HandoffCoordinator:
             self._transition(
                 SeatState.COMFYUI_ACTIVE, "verified GPU handoff to ComfyUI", verified=True
             )
-            await workload()
+            try:
+                await workload()
+            except BaseException as exc:
+                # The ComfyUI executor has unwound its own finally block.
+                # Still free its models and restore Strata before propagating.
+                workload_error = exc
             self._transition(SeatState.COMFYUI_DRAINING, "stop accepting ComfyUI work")
             await self._require(self.steps.drain_comfyui, "ComfyUI queues did not drain")
             self._transition(SeatState.COMFYUI_RELEASING, "unload ComfyUI models")
@@ -134,6 +140,8 @@ class HandoffCoordinator:
                 self.machine.fault(f"handoff aborted: {type(exc).__name__}: {exc}")
                 self._persist_state()
             raise HandoffFailed(f"GPU handoff faulted in {self.machine.state.value}") from exc
+        if workload_error is not None:
+            raise workload_error
 
     @staticmethod
     async def _require(step: AsyncStep, message: str) -> None:
