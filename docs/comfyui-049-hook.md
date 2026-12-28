@@ -37,11 +37,12 @@ used from inside this hook or it can wait on the current item forever.
 ## Current code
 
 `gpu_seatbelt.comfyui_guard.ComfyUIGuard` implements an idempotent wrapper
-around the exact method name and preserves the original return value. It is
-tested with a fake executor. It is not yet auto-installed as a ComfyUI custom
-node, and no live ComfyUI process has been patched.
+around the exact method name, serializes executions, and preserves the original
+return value. The runtime builder composes Strata/ComfyUI adapters, the
+coordinator, and authenticated remote proxy-gate control. The custom-node
+bootstrap schedules activation on ComfyUI's existing event loop and only opens
+proxy admission after Strata health verification.
 
-The production bootstrap still needs configuration loading, construction of
-the Strata/ComfyUI adapters and coordinator, and a guarded startup check. Do
-not install this hook in the live ComfyUI environment until that bootstrap
-and the proxy control channel are complete.
+The hook and bootstrap have simulated tests but have not been installed or
+executed in the live ComfyUI process. Actual `/system_stats` telemetry,
+Open WebUI routing, and `/view` behavior after `/free` remain to be tested.
