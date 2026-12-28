@@ -29,7 +29,7 @@ The Strata adapter must:
 The ComfyUI adapter must:
 
 1. In standalone mode, confirm the ComfyUI queue is empty before releasing models.
-2. In Guard mode, confirm the serialized PromptExecutor hook is execution-idle; the current queue entry may still be visible until `q.task_done` runs after the hook returns.
+2. In Guard mode, wait for the final `PromptQueue.task_done`; the Guard pauses `PromptQueue.get` so the worker can process asynchronous `/free` while pending prompts remain queued.
 3. Call `POST /free` only after execution is complete.
 4. Poll CUDA free-memory telemetry until release is verified. An HTTP 200
    from `/free` is not proof that asynchronous unloading has completed.
