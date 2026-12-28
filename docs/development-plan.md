@@ -21,29 +21,33 @@ Current implementation: GET-only endpoint probes, basic queue/cache field summar
 ## Milestone 2 — Coordinator core
 
 - [x] Explicit state machine.
-- [ ] Cross-process lock and single-writer ownership.
-- [ ] In-flight request accounting interface.
-- [ ] Bounded waits, cancellation, and transition journal.
+- [x] OS-managed cross-process lock and single-writer ownership.
+- [ ] In-flight request accounting interface (depends on the API proxy).
+- [x] Bounded waits, cancellation handling, atomic ownership-state journal.
 - [x] Deterministic unit tests for normal and fault transitions.
+
+Current implementation: injectable async coordinator, process lock, durable state file, restart-to-FAULTED behavior for interrupted or malformed state, and deterministic simulated tests.
 
 Exit criteria: all transition logic is testable without a GPU or running Strata/ComfyUI.
 
 ## Milestone 3 — Strata Elastic adapter
 
-- [ ] Read-only status parser.
-- [ ] Yield with configurable reserve target.
-- [ ] Restore using `reserve_mib: null`.
-- [ ] Verify actual cache/free-VRAM values, not HTTP status alone.
+- [x] Read-only status parser.
+- [x] Yield with configurable reserve target (explicit opt-in).
+- [x] Restore using `reserve_mib: null`.
+- [x] Verify observed in-flight/cache/free-VRAM values, not HTTP status alone.
 - [ ] Test 409, 503, partial resize, malformed response, and timeout.
 - [ ] Integration test with explicit manual approval.
+
+Current implementation: `StrataElasticAdapter` is implemented with injectable transport and simulated tests. Error-status, partial-resize, and live payload behavior still need further coverage.
 
 Exit criteria: repeated yield/restore cycles complete without unloading the Strata model and without corrupting cache state.
 
 ## Milestone 4 — ComfyUI adapter and Guard
 
-- [ ] Queue inspection.
+- [x] Queue inspection.
 - [ ] Guard announces intent before GPU execution/model staging.
-- [ ] Queue drain and asynchronous `/free` completion polling.
+- [x] Queue drain and asynchronous `/free` completion polling with CUDA free-memory verification.
 - [ ] Version adapter for the pinned ComfyUI release.
 - [ ] Failure-path tests for execution exceptions and queue races.
 - [ ] Verify output image retrieval remains valid after `/free`.
