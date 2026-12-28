@@ -42,11 +42,10 @@ def test_proxy_gates_generation_but_allows_status_reads() -> None:
         return httpx.Response(200, json={"path": request.url.path})
 
     upstream_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
-    gate = StrataRequestGate(request_wait_timeout=0.02)
+    gate = StrataRequestGate(request_wait_timeout=0.02, initially_open=False)
     app = create_proxy_app("http://strata.local", gate, upstream_client=upstream_client)
     try:
         with TestClient(app) as client:
-            asyncio_run(gate.close_and_drain())
             read = client.get("/v1/status")
             assert read.status_code == 200
             blocked = client.post("/v1/chat/completions", json={"messages": []})
@@ -59,7 +58,3 @@ def test_proxy_gates_generation_but_allows_status_reads() -> None:
         asyncio.run(upstream_client.aclose())
 
 
-def asyncio_run(coro) -> None:
-    import asyncio
-
-    asyncio.run(coro)
