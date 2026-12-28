@@ -84,3 +84,27 @@ def test_fault_is_persisted_and_blocks_new_coordinator(tmp_path) -> None:
     assert second_gate.accepting is False
     with pytest.raises(HandoffFailed):
         asyncio.run(second.run_comfyui_window(make_step()))
+
+
+def test_workload_exception_restores_strata_before_propagating(tmp_path) -> None:
+    gate = StrataRequestGate()
+    steps = HandoffSteps(
+        drain_strata=make_step(),
+        yield_strata=make_step(),
+        verify_comfyui_ready=make_step(),
+        drain_comfyui=make_step(),
+        release_comfyui=make_step(),
+        restore_strata=make_step(),
+        verify_strata_ready=make_step(),
+    )
+    coordinator = HandoffCoordinator(
+        InterProcessLock(tmp_path / "gpu.lock"), steps, gate
+    )
+
+    async def workload() -> bool:
+        raise ValueError("simulated ComfyUI execution failure")
+
+    with pytest.raises(ValueError, match="simulated ComfyUI"):
+        asyncio.run(coordinator.run_comfyui_window(workload))
+    assert coordinator.machine.state is SeatState.STRATA_ACTIVE
+    assert gate.accepting is True
