@@ -12,7 +12,7 @@ def gate_for_state_file(path: str | Path) -> StrataRequestGate:
     """Start closed unless the journal is absent or explicitly says Strata owns GPU."""
     state_path = Path(path)
     if not state_path.exists():
-        return StrataRequestGate(initially_open=True)
+        return StrataRequestGate(initially_open=False)
     try:
         payload = json.loads(state_path.read_text(encoding="utf-8"))
         safe = (
