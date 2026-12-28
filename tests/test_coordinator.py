@@ -57,7 +57,7 @@ def test_failed_release_faults_closed(tmp_path) -> None:
         restore_strata=make_step(),
         verify_strata_ready=make_step(),
     )
-    coordinator = HandoffCoordinator(InterProcessLock(tmp_path / "gpu.lock"), steps)
+    coordinator = HandoffCoordinator(InterProcessLock(tmp_path / "gpu.lock"), steps, StrataRequestGate())
     with pytest.raises(HandoffFailed):
         asyncio.run(coordinator.run_comfyui_window(make_step()))
     assert coordinator.machine.state is SeatState.FAULTED
@@ -78,7 +78,7 @@ def test_fault_is_persisted_and_blocks_new_coordinator(tmp_path) -> None:
         asyncio.run(first.run_comfyui_window(make_step()))
     assert first.state_path.exists()
 
-    second = HandoffCoordinator(InterProcessLock(lock_path), steps)
+    second = HandoffCoordinator(InterProcessLock(lock_path), steps, StrataRequestGate())
     assert second.machine.state is SeatState.FAULTED
     with pytest.raises(HandoffFailed):
         asyncio.run(second.run_comfyui_window(make_step()))
