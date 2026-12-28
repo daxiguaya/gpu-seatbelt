@@ -72,7 +72,7 @@ The first implementation uses these logical states:
 - `STRATA_DRAINING`: new Strata requests are gated; existing requests are finishing.
 - `STRATA_YIELDING`: Expert Cache resize is in progress and being verified.
 - `COMFYUI_ACTIVE`: ComfyUI may execute; Strata generation requests remain queued.
-- `COMFYUI_DRAINING`: no new ComfyUI work is admitted; existing and pending work is being drained.
+- `COMFYUI_DRAINING`: all running ComfyUI tasks have completed; new dequeues are paused while pending prompts remain queued.
 - `COMFYUI_RELEASING`: `/free` has been requested; asynchronous release is being verified.
 - `STRATA_RESTORING`: Strata Expert Cache is being restored and verified.
 - `FAULTED`: ownership is uncertain; no new workload may be admitted until explicit recovery.
