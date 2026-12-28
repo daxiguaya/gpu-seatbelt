@@ -32,7 +32,9 @@ The initial goal is to let Strata retain its loaded model while temporarily yiel
 4. **ComfyUI Guard / adapter** — announces jobs before GPU execution and reports queue state.
 5. **ComfyUI adapter** — drains the queue, calls `POST /free`, and verifies that resources were actually released.
 
-See [Architecture](docs/architecture.md), [Development Plan](docs/development-plan.md), and [Read-only diagnostics](docs/read-only-diagnostics.md).\n\nThe first executable command is `gpu-seatbelt status`. It performs GET-only probes of Strata and ComfyUI; see the diagnostics guide before running it.
+See [Architecture](docs/architecture.md), [Development Plan](docs/development-plan.md), and [Read-only diagnostics](docs/read-only-diagnostics.md).
+
+The first executable command is `gpu-seatbelt status`. It performs GET-only probes of Strata and ComfyUI; see the diagnostics guide before running it.
 
 ## Safety principles
 
