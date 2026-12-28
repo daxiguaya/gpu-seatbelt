@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from gpu_seatbelt.gate import StrataRequestGate
+from gpu_seatbelt.gate import RequestGate
 from gpu_seatbelt.locking import InterProcessLock
 from gpu_seatbelt.state import SeatState, SeatStateMachine
 
@@ -44,7 +44,7 @@ class HandoffCoordinator:
         self,
         lock: InterProcessLock,
         steps: HandoffSteps,
-        request_gate: StrataRequestGate,
+        request_gate: RequestGate,
         *,
         lock_timeout: float = 0.0,
         gate_drain_timeout: float = 120.0,
