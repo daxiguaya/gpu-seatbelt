@@ -71,3 +71,33 @@ def test_proxy_gates_generation_but_allows_status_reads() -> None:
         asyncio.run(upstream_client.aclose())
 
 
+
+
+def test_authenticated_gate_control_endpoints() -> None:
+    upstream_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, stream=BytesStream(b"{}"))
+        )
+    )
+    gate = StrataRequestGate()
+    app = create_proxy_app(
+        "http://strata.local",
+        gate,
+        upstream_client=upstream_client,
+        control_token="test-secret",
+    )
+    try:
+        with TestClient(app) as client:
+            denied = client.post("/__seatbelt/gate/close", json={"timeout": 1})
+            assert denied.status_code == 401
+            headers = {"Authorization": "Bearer test-secret"}
+            closed = client.post(
+                "/__seatbelt/gate/close", json={"timeout": 1}, headers=headers
+            )
+            assert closed.status_code == 200
+            assert closed.json()["accepting_generations"] is False
+            opened = client.post("/__seatbelt/gate/open", headers=headers)
+            assert opened.status_code == 200
+            assert opened.json()["accepting_generations"] is True
+    finally:
+        asyncio.run(upstream_client.aclose())
