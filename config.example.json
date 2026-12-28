@@ -1,0 +1,15 @@
+{
+  "strata_url": "http://127.0.0.1:8095",
+  "comfyui_url": "http://127.0.0.1:8188",
+  "proxy_control_url": "http://127.0.0.1:8096",
+  "proxy_control_token": "REPLACE_WITH_A_RANDOM_SECRET",
+  "lock_path": "E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.lock",
+  "state_path": "E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.state.json",
+  "reserve_mib": 8000,
+  "min_cache_reduction_mib": 1024,
+  "min_free_vram_mib": 4096,
+  "min_comfyui_release_mib": 64,
+  "cache_restore_ratio": 0.9,
+  "operation_timeout": 60,
+  "gate_drain_timeout": 120
+}
