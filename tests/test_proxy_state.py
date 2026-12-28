@@ -23,5 +23,5 @@ def test_proxy_starts_closed_for_corrupt_state(tmp_path) -> None:
     assert gate_for_state_file(path).accepting is False
 
 
-def test_proxy_starts_open_without_journal(tmp_path) -> None:
-    assert gate_for_state_file(tmp_path / "missing.json").accepting is True
+def test_proxy_starts_closed_without_journal(tmp_path) -> None:
+    assert gate_for_state_file(tmp_path / "missing.json").accepting is False
