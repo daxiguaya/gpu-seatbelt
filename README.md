@@ -10,14 +10,14 @@ GPU Seatbelt coordinates workloads that need exclusive or carefully managed acce
 
 The initial goal is to let Strata retain its loaded model while temporarily yielding Expert Cache VRAM to ComfyUI, then restore the cache when GPU ownership returns to Strata.
 
-> **Status: early development.** A fail-closed coordinator core, cross-process lock, opt-in Strata VRAM adapter, and opt-in ComfyUI queue/release adapter are implemented with simulated tests. They are not yet wired into a running proxy or ComfyUI Guard. Do not use them to manage a live shared-GPU workload yet.
+> **Status: integration prototype.** The fail-closed coordinator, cross-process journal, Strata and ComfyUI adapters, authenticated streaming proxy, remote gate control, and ComfyUI v0.49.0 PromptExecutor Guard bootstrap are implemented with simulated tests. They have not been installed or validated against the live workstation. Do not enable shared-GPU operation yet.
 
 ## Design goals
 
 - Keep Strata loaded; use `/v1/vram` rather than routine unload/load cycles.
 - Prevent new Strata generation requests from entering while ComfyUI owns the GPU.
 - Drain in-flight Strata requests before yielding VRAM.
-- Wait for ComfyUI's queue to become idle before freeing its models.
+- In standalone adapter mode, wait for ComfyUI's queue to become idle before freeing its models. In Guard mode, use the serialized PromptExecutor execution-idle signal because the current queue item remains visible until after the hook returns.
 - Treat ComfyUI `/free` as asynchronous; HTTP 200 is not proof that memory has been reclaimed.
 - Verify observed state after every resource transition.
 - Preserve Open WebUI's native ComfyUI workflows and image-return behavior.
@@ -30,11 +30,11 @@ The initial goal is to let Strata retain its loaded model while temporarily yiel
 2. **Strata Elastic adapter** — implemented with explicit opt-in; verifies in-flight count, observed Expert Cache reduction, and free-VRAM threshold.
 3. **ComfyUI adapter** — implemented with explicit opt-in; waits for empty running/pending queues, calls `POST /free`, and verifies a configured CUDA free-memory increase.
 4. **Strata API Proxy** — implemented as an optional FastAPI/httpx app; forwards OpenAI-compatible traffic, gates generation endpoints, and holds a request lease until the streamed response completes. It has not yet been connected to Open WebUI.
-5. **ComfyUI Guard** — not implemented; still required to announce GPU work before execution/model staging.
+5. **ComfyUI Guard** — implemented for the pinned v0.49.0 PromptExecutor hook, with a custom-node bootstrap and startup health check. It is not yet installed on the target workstation.
 
 See [Architecture](docs/architecture.md), [Development Plan](docs/development-plan.md), and [Read-only diagnostics](docs/read-only-diagnostics.md).
 
-The first executable command is `gpu-seatbelt status`. It performs GET-only probes of Strata and ComfyUI; see the diagnostics guide before running it.
+The read-only diagnostic command is `gpu-seatbelt status`. The optional `gpu-seatbelt proxy` command starts the loopback HTTP proxy; do not start it for live GPU sharing until the installation and rollback procedure has been reviewed.
 
 ## Safety principles
 
@@ -52,7 +52,7 @@ The first development target is a Windows 11 workstation with an RTX 4080 16 GB,
 
 ## Development
 
-The Python package currently includes read-only diagnostics, opt-in resource adapters, a bounded request gate, and an optional streaming HTTP proxy. Resource-changing operations remain disabled by default. The proxy must be bound to loopback and still needs live Open WebUI routing, Guard compatibility, live API schema, and end-to-end image-delivery validation.
+The Python package includes read-only diagnostics, opt-in resource adapters, a bounded request gate, an optional streaming HTTP proxy, a remote gate-control client, and a ComfyUI Guard runtime. The proxy binds to IPv4 loopback only. Live API schema, Open WebUI routing, actual ComfyUI startup behavior, `/view` image delivery, and repeated GPU handoffs remain unvalidated.
 
 See `pyproject.toml` for the supported Python version and development commands.
 
