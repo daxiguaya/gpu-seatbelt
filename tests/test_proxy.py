@@ -101,3 +101,26 @@ def test_authenticated_gate_control_endpoints() -> None:
             assert opened.json()["accepting_generations"] is True
     finally:
         asyncio.run(upstream_client.aclose())
+
+
+def test_proxy_blocks_unallowlisted_mutating_strata_endpoints() -> None:
+    calls = []
+
+    async def upstream_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, stream=BytesStream(b"{}"))
+
+    upstream_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
+    app = create_proxy_app(
+        "http://strata.local",
+        StrataRequestGate(),
+        upstream_client=upstream_client,
+        control_token="secret",
+    )
+    try:
+        with TestClient(app) as client:
+            blocked = client.post("/v1/vram", json={"reserve_mib": 0})
+            assert blocked.status_code == 404
+            assert calls == []
+    finally:
+        asyncio.run(upstream_client.aclose())
