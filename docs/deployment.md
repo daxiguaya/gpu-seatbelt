@@ -45,8 +45,10 @@ environment as `GPU_SEATBELT_PROXY_TOKEN`.
    `GPU_SEATBELT_PROXY_TOKEN` in the ComfyUI process environment, then start
    ComfyUI.
 5. The custom-node bootstrap closes proxy admission, installs the pinned
-   PromptExecutor hook, verifies Strata health, writes the stable state
-   journal, and only then opens proxy admission. If bootstrap or health
+   PromptExecutor and PromptQueue hooks, verifies Strata health, writes the
+   stable state journal, and only then opens proxy admission. During a workflow
+   batch, ComfyUI keeps GPU ownership until its final running queue item is
+   removed; the Guard pauses new dequeues while the worker processes /free. If bootstrap or health
    verification fails, the proxy should remain closed.
 6. Only after live validation, change the Open WebUI Strata connection's Base
    URL from the original Strata endpoint to
