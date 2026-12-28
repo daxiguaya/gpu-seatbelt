@@ -52,7 +52,7 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
     config_path = Path(path)
     payload: Any = json.loads(config_path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
-        raise ValueError("runtime config must be a JSON object")
+        raise TypeError("runtime config must be a JSON object")
     return RuntimeConfig(
         strata_url=payload.get("strata_url", "http://127.0.0.1:8095"),
         comfyui_url=payload.get("comfyui_url", "http://127.0.0.1:8188"),
