@@ -70,6 +70,12 @@ class StrataRequestGate:
     def accepting(self) -> bool:
         return self._accepting
 
+    def close_now(self) -> None:
+        """Close before the proxy starts accepting requests (startup only)."""
+        if self._in_flight or self._waiters:
+            raise RuntimeError("close_now is only safe before the gate begins serving")
+        self._accepting = False
+
     async def acquire(self) -> GateLease:
         await self._enter()
         return GateLease(self)
