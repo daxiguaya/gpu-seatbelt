@@ -77,12 +77,25 @@ class HandoffRuntime:
     guard: ComfyUIGuard
     strata: StrataElasticAdapter
     comfyui: ComfyUIAdapter
+    proxy_gate: ProxyGateClient
+
+    async def activate(self) -> None:
+        if self.coordinator.machine.state.value != "strata_active":
+            raise RuntimeError("persisted GPU ownership is faulted; manual recovery required")
+        if not await self.strata.is_healthy():
+            raise RuntimeError("Strata is not healthy or still has in-flight requests")
+        await self.strata.capture_baseline()
+        self.coordinator.persist_stable_state()
+        await self.proxy_gate.open()
 
 
 def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime:
     strata = StrataElasticAdapter(config.strata_url, enabled=True)
     comfyui = ComfyUIAdapter(config.comfyui_url, enabled=True)
     proxy_gate = ProxyGateClient(config.proxy_control_url, token=config.proxy_control_token)
+    # Close admission before installing the executor hook. If bootstrap fails,
+    # the proxy remains closed instead of silently running without the Guard.
+    proxy_gate.close_now()
     guard = ComfyUIGuard()
 
     async def drain_strata() -> bool:
@@ -139,7 +152,7 @@ def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime
         state_path=config.state_path,
     )
     guard.install(executor_class, coordinator)
-    return HandoffRuntime(coordinator, guard, strata, comfyui)
+    return HandoffRuntime(coordinator, guard, strata, comfyui, proxy_gate)
 
 
 def install_from_config(path: str | Path, executor_class: type) -> HandoffRuntime:
