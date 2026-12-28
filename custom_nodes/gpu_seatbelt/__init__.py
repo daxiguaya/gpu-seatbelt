@@ -59,7 +59,9 @@ if _config_path.is_file():
 
         from gpu_seatbelt.runtime import install_from_config
 
-        _runtime = install_from_config(_config_path, execution.PromptExecutor)
+        _runtime = install_from_config(
+            _config_path, execution.PromptExecutor, execution.PromptQueue
+        )
 
         async def _activate_runtime() -> None:
             try:
