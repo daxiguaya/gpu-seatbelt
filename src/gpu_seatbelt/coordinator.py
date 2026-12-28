@@ -1,4 +1,4 @@
-"""Injectable handoff orchestration; no network calls are made by this module."""
+"""Fail-closed GPU ownership coordinator with split ComfyUI sessions."""
 
 from __future__ import annotations
 
@@ -38,7 +38,12 @@ class HandoffFailed(RuntimeError):
 
 
 class HandoffCoordinator:
-    """Serializes handoffs across processes and faults closed on uncertainty."""
+    """Owns the GPU from before the first ComfyUI task until its queue drains.
+
+    begin_comfyui_session() and end_comfyui_session() intentionally split the
+    ownership window. ComfyUI must be allowed to return from run_prompt so its
+    worker can process the asynchronous /free flag before Strata is restored.
+    """
 
     def __init__(
         self,
@@ -63,15 +68,13 @@ class HandoffCoordinator:
         if initial_state is not SeatState.STRATA_ACTIVE:
             self.request_gate.close_now()
         self._async_lock = asyncio.Lock()
+        self._session_active = False
+        self._process_lock_acquired = False
 
-    async def run_comfyui_window(self, workload: AsyncWorkload) -> None:
-        """Yield GPU, run one workload, release ComfyUI, then restore Strata.
-
-        The caller must only invoke this after its request gate has prevented
-        new Strata generations. Every adapter step must return True only after
-        its external postcondition has been independently verified.
-        """
-        async with self._async_lock:
+    async def begin_comfyui_session(self) -> None:
+        """Close Strata admission, drain it, yield cache, and grant ComfyUI."""
+        await self._async_lock.acquire()
+        try:
             acquire_task = asyncio.create_task(
                 asyncio.to_thread(self.lock.acquire, self.lock_timeout)
             )
@@ -85,20 +88,17 @@ class HandoffCoordinator:
                 else:
                     self.lock.release()
                 raise
-            try:
-                self.machine = SeatStateMachine(self._read_persisted_state())
-                if self.machine.state is not SeatState.STRATA_ACTIVE:
-                    await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
-                    raise HandoffFailed("persisted GPU ownership is faulted; manual recovery required")
-                self._persist_state()
-                await self._handoff(workload)
-            finally:
-                self.lock.release()
+            except Exception as exc:
+                raise HandoffFailed("another process owns the GPU handoff lock") from exc
 
-    async def _handoff(self, workload: AsyncWorkload) -> None:
-        workload_error: BaseException | None = None
-        try:
-            self._transition(SeatState.STRATA_DRAINING, "block new work and drain Strata")
+            self._process_lock_acquired = True
+            self.machine = SeatStateMachine(self._read_persisted_state())
+            if self.machine.state is not SeatState.STRATA_ACTIVE:
+                await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
+                raise HandoffFailed("persisted GPU ownership is faulted; manual recovery required")
+
+            self._persist_state()
+            self._transition(SeatState.STRATA_DRAINING, "close Strata generation admission")
             await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
             await self._require(self.steps.drain_strata, "Strata did not drain")
             self._transition(SeatState.STRATA_YIELDING, "release Strata expert cache")
@@ -109,16 +109,27 @@ class HandoffCoordinator:
             self._transition(
                 SeatState.COMFYUI_ACTIVE, "verified GPU handoff to ComfyUI", verified=True
             )
-            try:
-                await workload()
-            except asyncio.CancelledError as exc:
-                # The executor has unwound its finally block; complete GPU cleanup.
-                workload_error = exc
-            except Exception as exc:  # noqa: BLE001
-                # Still free models and restore Strata before propagating.
-                workload_error = exc
-            self._transition(SeatState.COMFYUI_DRAINING, "stop accepting ComfyUI work")
-            await self._require(self.steps.drain_comfyui, "ComfyUI queues did not drain")
+            self._session_active = True
+        except asyncio.CancelledError:
+            await self._fault_and_close("ComfyUI session start cancelled")
+            self._release_session_locks()
+            raise
+        except Exception as exc:
+            await self._fault_and_close(
+                f"ComfyUI session start failed: {type(exc).__name__}: {exc}"
+            )
+            self._release_session_locks()
+            if isinstance(exc, HandoffFailed):
+                raise
+            raise HandoffFailed(f"GPU handoff faulted in {self.machine.state.value}") from exc
+
+    async def end_comfyui_session(self) -> None:
+        """Release ComfyUI only after its worker has completed queued cleanup."""
+        if not self._session_active:
+            raise HandoffFailed("there is no active ComfyUI GPU session")
+        try:
+            self._transition(SeatState.COMFYUI_DRAINING, "ComfyUI execution queue drained")
+            await self._require(self.steps.drain_comfyui, "ComfyUI execution is not idle")
             self._transition(SeatState.COMFYUI_RELEASING, "unload ComfyUI models")
             await self._require(self.steps.release_comfyui, "ComfyUI release was not verified")
             self._transition(
@@ -132,20 +143,58 @@ class HandoffCoordinator:
                 SeatState.STRATA_ACTIVE, "verified Strata GPU ownership restored", verified=True
             )
             await self.request_gate.open()
+            self._session_active = False
         except asyncio.CancelledError:
-            if self.machine.state is not SeatState.FAULTED:
-                self.machine.fault("handoff cancelled; GPU ownership is uncertain")
-                self._persist_state()
-            await self._close_gate_best_effort()
+            await self._fault_and_close("ComfyUI session finalization cancelled")
             raise
         except Exception as exc:
-            if self.machine.state is not SeatState.FAULTED:
-                self.machine.fault(f"handoff aborted: {type(exc).__name__}: {exc}")
-                self._persist_state()
-            await self._close_gate_best_effort()
+            await self._fault_and_close(
+                f"ComfyUI session finalization failed: {type(exc).__name__}: {exc}"
+            )
+            if isinstance(exc, HandoffFailed):
+                raise
             raise HandoffFailed(f"GPU handoff faulted in {self.machine.state.value}") from exc
+        finally:
+            self._release_session_locks()
+
+    async def run_comfyui_window(self, workload: AsyncWorkload) -> None:
+        """Convenience API for tests and non-queued workloads."""
+        await self.begin_comfyui_session()
+        workload_error: BaseException | None = None
+        try:
+            await workload()
+        except asyncio.CancelledError as exc:
+            workload_error = exc
+        except Exception as exc:  # noqa: BLE001
+            workload_error = exc
+        await self.end_comfyui_session()
         if workload_error is not None:
             raise workload_error
+
+    async def _fault_and_close(self, reason: str) -> None:
+        if self.machine.state is not SeatState.FAULTED:
+            self.machine.fault(reason)
+        try:
+            self._persist_state()
+        finally:
+            await self._close_gate_best_effort()
+        self._session_active = False
+
+    async def _close_gate_best_effort(self) -> None:
+        try:
+            await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
+        except Exception:  # noqa: BLE001
+            # The durable FAULTED journal keeps restarts closed if the control
+            # endpoint itself is unavailable during this recovery attempt.
+            return
+
+    def _release_session_locks(self) -> None:
+        self._session_active = False
+        if self._process_lock_acquired:
+            self._process_lock_acquired = False
+            self.lock.release()
+        if self._async_lock.locked():
+            self._async_lock.release()
 
     @staticmethod
     async def _require(step: AsyncStep, message: str) -> None:
@@ -156,14 +205,6 @@ class HandoffCoordinator:
         if self.machine.state is not SeatState.FAULTED:
             self.machine.fault(reason)
         self._persist_state()
-
-    async def _close_gate_best_effort(self) -> None:
-        try:
-            await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
-        except Exception:  # noqa: BLE001
-            # The durable FAULTED journal keeps restarts closed if the control
-            # endpoint itself is unavailable during this recovery attempt.
-            return
 
     def persist_stable_state(self) -> None:
         if self.machine.state is not SeatState.STRATA_ACTIVE:
@@ -186,8 +227,6 @@ class HandoffCoordinator:
             state = SeatState(payload["state"])
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
             return SeatState.FAULTED
-        # A prior process that stopped outside the stable state is not proof
-        # that either engine currently owns the GPU safely.
         return state if state is SeatState.STRATA_ACTIVE else SeatState.FAULTED
 
     def _persist_state(self) -> None:
