@@ -4,7 +4,7 @@
   "proxy_control_url": "http://127.0.0.1:8096",
   "proxy_control_token": "REPLACE_WITH_A_RANDOM_SECRET",
   "lock_path": "E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.lock",
-  "state_path": "E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.state.json",
+  "state_path": "E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.lock.state.json",
   "reserve_mib": 8000,
   "min_cache_reduction_mib": 1024,
   "min_free_vram_mib": 4096,
