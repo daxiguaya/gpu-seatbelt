@@ -1,0 +1,73 @@
+# Development Plan
+
+## Milestone 0 — Repository and environment contract
+
+- [x] Create project repository and initial architecture.
+- [ ] Record exact Strata and ComfyUI API/status payloads from the target workstation.
+- [ ] Verify the Open WebUI model connection can be pointed at a local proxy without editing installed package files.
+- [ ] Verify ComfyUI `/view` returns the same bytes before and after `/free`.
+- [ ] Pin the exact ComfyUI source revision used by the target installation.
+
+## Milestone 1 — Read-only diagnostics
+
+- [ ] Python package and Windows-friendly CLI.
+- [ ] Probe Strata `/v1/status` and ComfyUI `/queue`.
+- [ ] Report process/API reachability, queue state, and observed GPU memory.
+- [ ] No POST requests and no changes to either application.
+- [ ] Unit tests using recorded fixture payloads.
+
+Exit criteria: diagnostics are safe to run against the live workstation and do not mutate application state.
+
+## Milestone 2 — Coordinator core
+
+- [ ] Explicit state machine.
+- [ ] Cross-process lock and single-writer ownership.
+- [ ] In-flight request accounting interface.
+- [ ] Bounded waits, cancellation, and transition journal.
+- [ ] Deterministic unit tests for normal and fault transitions.
+
+Exit criteria: all transition logic is testable without a GPU or running Strata/ComfyUI.
+
+## Milestone 3 — Strata Elastic adapter
+
+- [ ] Read-only status parser.
+- [ ] Yield with configurable reserve target.
+- [ ] Restore using `reserve_mib: null`.
+- [ ] Verify actual cache/free-VRAM values, not HTTP status alone.
+- [ ] Test 409, 503, partial resize, malformed response, and timeout.
+- [ ] Integration test with explicit manual approval.
+
+Exit criteria: repeated yield/restore cycles complete without unloading the Strata model and without corrupting cache state.
+
+## Milestone 4 — ComfyUI adapter and Guard
+
+- [ ] Queue inspection.
+- [ ] Guard announces intent before GPU execution/model staging.
+- [ ] Queue drain and asynchronous `/free` completion polling.
+- [ ] Version adapter for the pinned ComfyUI release.
+- [ ] Failure-path tests for execution exceptions and queue races.
+- [ ] Verify output image retrieval remains valid after `/free`.
+
+Exit criteria: ComfyUI cannot execute GPU work without a coordinator grant.
+
+## Milestone 5 — Strata API Proxy
+
+- [ ] Preserve HTTP semantics and SSE streaming.
+- [ ] Count in-flight requests until stream completion.
+- [ ] Gate generation routes while ComfyUI owns GPU.
+- [ ] Bounded request queue and client-disconnect handling.
+- [ ] Verify Open WebUI integration without editing its installed source.
+- [ ] Document direct-access bypass risks.
+
+Exit criteria: all Strata generation requests from Open WebUI pass through the gate.
+
+## Milestone 6 — End-to-end validation
+
+- [ ] Repeated Strata → ComfyUI → Strata cycles.
+- [ ] Concurrent and queued request tests.
+- [ ] ComfyUI workflow failure and coordinator restart tests.
+- [ ] Verify output image delivery to Open WebUI.
+- [ ] Measure VRAM, system RAM, latency, and recovery behavior.
+- [ ] Document install, rollback, and emergency bypass.
+
+No milestone should silently skip its exit criteria. Live resource-changing tests must be opt-in and clearly identified.
