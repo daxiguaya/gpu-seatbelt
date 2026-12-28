@@ -56,7 +56,10 @@ class HandoffCoordinator:
         self.state_path = Path(state_path) if state_path else lock.path.with_name(
             lock.path.name + ".state.json"
         )
-        self.machine = SeatStateMachine(self._read_persisted_state())
+        initial_state = self._read_persisted_state()
+        self.machine = SeatStateMachine(initial_state)
+        if initial_state is not SeatState.STRATA_ACTIVE:
+            self.request_gate.close_now()
         self._async_lock = asyncio.Lock()
 
     async def run_comfyui_window(self, workload: AsyncStep) -> None:
