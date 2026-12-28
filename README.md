@@ -52,7 +52,7 @@ The first development target is a Windows 11 workstation with an RTX 4080 16 GB,
 
 ## Development
 
-The Python package includes read-only diagnostics, opt-in resource adapters, a bounded request gate, an optional streaming HTTP proxy, a remote gate-control client, and a ComfyUI Guard runtime. The proxy binds to IPv4 loopback only. Live API schema, Open WebUI routing, actual ComfyUI startup behavior, `/view` image delivery, and repeated GPU handoffs remain unvalidated.
+The Python package includes read-only diagnostics, opt-in resource adapters, a bounded request gate, an optional streaming HTTP proxy, a remote gate-control client, and a ComfyUI Guard runtime. The proxy binds to IPv4 loopback only. Live API schema, Open WebUI routing, actual ComfyUI startup behavior, the new before/after `/view` SHA-256 diagnostic, and repeated GPU handoffs remain unvalidated.
 
 See `pyproject.toml` for the supported Python version and development commands.
 
