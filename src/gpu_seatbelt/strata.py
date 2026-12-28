@@ -88,6 +88,16 @@ class StrataElasticAdapter:
     async def read_status(self) -> JsonObject:
         return await self._request("GET", "/v1/status")
 
+    async def is_healthy(self) -> bool:
+        status = await self.read_status()
+        loaded = _values_for_key(status, "loaded")
+        return (
+            len(loaded) == 1
+            and loaded[0] is True
+            and _number(status, "in_flight") == 0
+            and _number(status, "expert_cache_mib") > 0
+        )
+
     @property
     def baseline_cache_mib(self) -> float | None:
         return self._baseline_cache_mib
