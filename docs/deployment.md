@@ -64,8 +64,9 @@ faulted; restart in the correct order after reviewing the failure.
   `accepting_generations: true` only after Guard activation.
 - Read-only diagnostics show Strata and ComfyUI reachable.
 - A test request through the proxy preserves streamed response bytes.
-- A ComfyUI workflow completes and its output image remains readable through
-  `/view` after model release.
+- Use `ComfyUIAdapter.verify_view_survives_free` to compare output size and
+  SHA-256 before/after `/free`, then verify the same output through the native
+  Open WebUI image flow.
 - A complete Strata → ComfyUI → Strata cycle verifies actual Expert Cache,
   ComfyUI CUDA free-memory, and Strata readiness values.
 - Repeat the cycle, then test an execution exception and process restart.
