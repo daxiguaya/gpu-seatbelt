@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 
@@ -27,6 +28,14 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--comfyui-url", default="http://127.0.0.1:8188")
     status.add_argument("--timeout", type=float, default=3.0)
     status.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    proxy = subparsers.add_parser("proxy", help="run the loopback Strata API proxy")
+    proxy.add_argument("--strata-url", default="http://127.0.0.1:8095")
+    proxy.add_argument("--port", type=int, default=8096)
+    proxy.add_argument(
+        "--token-env",
+        default="GPU_SEATBELT_PROXY_TOKEN",
+        help="environment variable containing the proxy control token",
+    )
     return parser
 
 
@@ -82,6 +91,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_status(args.strata_url, args.comfyui_url, args.timeout, args.json)
         except ValueError as exc:
             parser.error(str(exc))
+    if args.command == "proxy":
+        token = os.environ.get(args.token_env)
+        if not token:
+            parser.error(f"environment variable {args.token_env} is not set")
+        if not 1 <= args.port <= 65535:
+            parser.error("proxy port must be between 1 and 65535")
+        try:
+            import uvicorn
+            from gpu_seatbelt.gate import StrataRequestGate
+            from gpu_seatbelt.proxy import create_proxy_app
+        except ImportError as exc:
+            parser.error(f"proxy dependencies missing; install gpu-seatbelt[proxy]: {exc}")
+        app = create_proxy_app(
+            args.strata_url,
+            StrataRequestGate(),
+            control_token=token,
+        )
+        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
+        return 0
     parser.print_help()
     return 0
 
