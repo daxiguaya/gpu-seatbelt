@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 
 import pytest
 
@@ -90,3 +91,85 @@ def test_guard_queue_safe_callback_replaces_empty_queue_check() -> None:
     )
     assert _cuda_free_mib(result) == 3 * 1024
     assert all(not url.endswith("/queue") for url in calls)
+
+
+def test_view_bytes_and_sha256_survive_model_release() -> None:
+    stats = [
+        {"devices": [{"type": "cuda", "torch_vram_free": 1024 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 1024 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 2048 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 2048 * _MIB}]},
+    ]
+    json_calls = []
+    view_calls = []
+
+    def transport(method, url, body, timeout):
+        json_calls.append((method, url))
+        if url.endswith("/system_stats"):
+            return stats.pop(0)
+        if method == "POST" and url.endswith("/free"):
+            return {}
+        raise AssertionError(f"unexpected JSON request: {method} {url}")
+
+    def bytes_transport(method, url, timeout):
+        view_calls.append(url)
+        return b"stable-output-image"
+
+    async def safe() -> bool:
+        return True
+
+    adapter = ComfyUIAdapter(
+        enabled=True,
+        poll_interval=0.001,
+        transport=transport,
+        bytes_transport=bytes_transport,
+    )
+    result = asyncio.run(
+        adapter.verify_view_survives_free(
+            "result.png", minimum_free_increase_mib=64, timeout=1, queue_safe=safe
+        )
+    )
+    assert result["size_bytes"] == len(b"stable-output-image")
+    assert result["sha256"] == hashlib.sha256(b"stable-output-image").hexdigest()
+    assert result["cuda_free_before_mib"] == 1024
+    assert result["cuda_free_after_mib"] == 2048
+    assert len(view_calls) == 2
+    assert all("/view?filename=result.png" in url for url in view_calls)
+
+
+def test_view_change_after_release_is_reported() -> None:
+    stats = [
+        {"devices": [{"type": "cuda", "torch_vram_free": 1024 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 1024 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 2048 * _MIB}]},
+        {"devices": [{"type": "cuda", "torch_vram_free": 2048 * _MIB}]},
+    ]
+    image_count = 0
+
+    def transport(method, url, body, timeout):
+        if url.endswith("/system_stats"):
+            return stats.pop(0)
+        if method == "POST" and url.endswith("/free"):
+            return {}
+        raise AssertionError(f"unexpected JSON request: {method} {url}")
+
+    def bytes_transport(method, url, timeout):
+        nonlocal image_count
+        image_count += 1
+        return b"before" if image_count == 1 else b"after"
+
+    async def safe() -> bool:
+        return True
+
+    adapter = ComfyUIAdapter(
+        enabled=True,
+        poll_interval=0.001,
+        transport=transport,
+        bytes_transport=bytes_transport,
+    )
+    with pytest.raises(ComfyUIAdapterError, match="/view content changed"):
+        asyncio.run(
+            adapter.verify_view_survives_free(
+                "result.png", minimum_free_increase_mib=64, timeout=1, queue_safe=safe
+            )
+        )
