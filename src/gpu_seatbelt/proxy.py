@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -41,6 +42,7 @@ def create_proxy_app(
     *,
     upstream_client: httpx.AsyncClient | None = None,
     connect_timeout: float = 10.0,
+    control_token: str | None = None,
 ) -> FastAPI:
     """Create a streaming reverse proxy.
 
@@ -68,6 +70,14 @@ def create_proxy_app(
 
     app = FastAPI(title="GPU Seatbelt Strata Proxy", lifespan=lifespan)
 
+    def authorize_control(request: Request) -> None:
+        if control_token is None:
+            raise HTTPException(status_code=404, detail="proxy control API is disabled")
+        supplied = request.headers.get("authorization", "")
+        expected = f"Bearer {control_token}"
+        if not secrets.compare_digest(supplied, expected):
+            raise HTTPException(status_code=401, detail="invalid proxy control token")
+
     @app.get("/__seatbelt/health")
     async def health() -> dict[str, Any]:
         return {
@@ -76,6 +86,25 @@ def create_proxy_app(
             "in_flight": gate.in_flight,
             "waiters": gate.waiters,
         }
+
+    @app.post("/__seatbelt/gate/close")
+    async def close_gate(request: Request) -> dict[str, Any]:
+        authorize_control(request)
+        payload = await request.json()
+        timeout = float(payload.get("timeout", 120.0))
+        await gate.close_and_drain(timeout=timeout)
+        return {
+            "ok": True,
+            "accepting_generations": gate.accepting,
+            "in_flight": gate.in_flight,
+            "waiters": gate.waiters,
+        }
+
+    @app.post("/__seatbelt/gate/open")
+    async def open_gate(request: Request) -> dict[str, Any]:
+        authorize_control(request)
+        await gate.open()
+        return {"ok": True, "accepting_generations": gate.accepting}
 
     @app.api_route(
         "/{path:path}",
