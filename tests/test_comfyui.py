@@ -73,6 +73,8 @@ def test_guard_queue_safe_callback_replaces_empty_queue_check() -> None:
         calls.append(url)
         if url.endswith("/system_stats"):
             return stats.pop(0)
+        if method == "POST" and url.endswith("/free"):
+            return {"ok": True}
         raise AssertionError("the Guard-safe path must not poll /queue")
 
     async def safe() -> bool:
