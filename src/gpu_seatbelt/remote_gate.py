@@ -17,7 +17,7 @@ class ProxyGateClient:
 
     def __init__(
         self,
-        base_url: str = "http://127.0.0.1:8095",
+        base_url: str = "http://127.0.0.1:8096",
         *,
         token: str,
         timeout: float = 130.0,
