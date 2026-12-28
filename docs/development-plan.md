@@ -53,7 +53,7 @@ Exit criteria: repeated yield/restore cycles complete without unloading the Stra
 - [ ] Live queue-race and process-restart tests.
 - [ ] Verify output image retrieval remains valid after `/free`.
 
-Current implementation: `ComfyUIGuard` wraps the v0.49.0 `PromptExecutor.execute_async` hook, serializes executions, and uses a Guard-specific idle signal for model release. Runtime configuration and custom-node bootstrap are committed. Live installation and output-image validation remain pending.
+Current implementation: `ComfyUIGuard` wraps v0.49.0 `PromptExecutor.execute_async`, `PromptQueue.task_done`, and `PromptQueue.get`. It holds one shared ownership session across running workflows, pauses new dequeues during asynchronous model release, then restores Strata. Runtime configuration and custom-node bootstrap are committed. Live installation and output-image validation remain pending.
 
 Exit criteria: ComfyUI cannot execute GPU work without a coordinator grant.
 
