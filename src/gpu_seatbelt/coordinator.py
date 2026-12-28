@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from gpu_seatbelt.locking import InterProcessLock
 from gpu_seatbelt.state import SeatState, SeatStateMachine
