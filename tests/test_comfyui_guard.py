@@ -30,8 +30,11 @@ def test_guard_wraps_executor_and_preserves_result() -> None:
 
 
 def test_guard_install_is_idempotent() -> None:
+    class AnotherFakeExecutor(FakeExecutor):
+        pass
+
     coordinator = FakeCoordinator()
     first = ComfyUIGuard()
     second = ComfyUIGuard()
-    assert first.install(FakeExecutor, coordinator) is True
-    assert second.install(FakeExecutor, coordinator) is False
+    assert first.install(AnotherFakeExecutor, coordinator) is True
+    assert second.install(AnotherFakeExecutor, coordinator) is False
