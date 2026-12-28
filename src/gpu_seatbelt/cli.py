@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--state-file",
         default=os.environ.get(
             "GPU_SEATBELT_STATE_FILE",
-            r"E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.state.json",
+            r"E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.lock.state.json",
         ),
         help="shared coordinator state journal; non-active or invalid state starts closed",
     )
