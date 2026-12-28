@@ -52,8 +52,6 @@ def test_proxy_gates_generation_but_allows_status_reads() -> None:
             health = client.get("/__seatbelt/health")
             assert health.json()["accepting_generations"] is False
     finally:
-        import asyncio
-
         asyncio.run(upstream_client.aclose())
 
 
