@@ -1,0 +1,33 @@
+# Example only. No live endpoints are contacted by the current code.
+# Copy to config.yaml only when the configuration loader is implemented.
+
+coordinator:
+  host: 127.0.0.1
+  port: 8096
+  state_dir: ./.state
+  transition_timeout_seconds: 120
+  fail_closed: true
+
+strata:
+  base_url: http://127.0.0.1:8095
+  status_path: /v1/status
+  vram_path: /v1/vram
+  yielded_reserve_mib: 8000
+  restored_reserve_mib: null
+
+comfyui:
+  base_url: http://127.0.0.1:8188
+  queue_path: /queue
+  free_path: /free
+  free_poll_interval_seconds: 1
+  free_timeout_seconds: 120
+
+proxy:
+  host: 127.0.0.1
+  port: 8097
+  upstream_base_url: http://127.0.0.1:8095
+  max_wait_seconds: 300
+
+safety:
+  enable_mutating_actions: false
+  require_verified_state: true
