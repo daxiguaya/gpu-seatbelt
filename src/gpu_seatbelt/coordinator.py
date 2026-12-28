@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+import asyncio
 
 from gpu_seatbelt.locking import InterProcessLock
 from gpu_seatbelt.state import SeatState, SeatStateMachine
