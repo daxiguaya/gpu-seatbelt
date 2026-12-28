@@ -42,13 +42,19 @@ class StrataRequestGate:
     response stream, not merely until response headers arrive.
     """
 
-    def __init__(self, *, max_waiters: int = 64, request_wait_timeout: float = 300.0) -> None:
+    def __init__(
+        self,
+        *,
+        max_waiters: int = 64,
+        request_wait_timeout: float = 300.0,
+        initially_open: bool = True,
+    ) -> None:
         if max_waiters < 0 or request_wait_timeout <= 0:
             raise ValueError("max_waiters must be non-negative and timeout must be positive")
         self.max_waiters = max_waiters
         self.request_wait_timeout = request_wait_timeout
         self._condition = asyncio.Condition()
-        self._accepting = True
+        self._accepting = initially_open
         self._in_flight = 0
         self._waiters = 0
 
