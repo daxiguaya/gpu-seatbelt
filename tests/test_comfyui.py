@@ -21,6 +21,7 @@ def test_free_waits_for_queue_and_observed_vram_increase() -> None:
         {"queue_running": [["job"]], "queue_pending": []},
         {"queue_running": [], "queue_pending": []},
         {"queue_running": [], "queue_pending": []},
+        {"queue_running": [], "queue_pending": []},
     ]
     stats = [
         {"devices": [{"type": "cuda", "torch_vram_free": 2 * 1024 * _MIB}]},
