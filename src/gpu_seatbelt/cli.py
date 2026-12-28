@@ -107,7 +107,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("proxy port must be between 1 and 65535")
         try:
             import uvicorn
-            from gpu_seatbelt.gate import StrataRequestGate
             from gpu_seatbelt.proxy import create_proxy_app
         except ImportError as exc:
             parser.error(f"proxy dependencies missing; install gpu-seatbelt[proxy]: {exc}")
