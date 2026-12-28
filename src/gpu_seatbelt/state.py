@@ -65,12 +65,21 @@ class SeatStateMachine:
         with self._lock:
             return tuple(self._events)
 
-    def transition(self, target: SeatState, reason: str) -> StateEvent:
+    def transition(self, target: SeatState, reason: str, *, verified: bool = False) -> StateEvent:
         if not reason.strip():
             raise ValueError("reason must not be empty")
         with self._lock:
             if target not in _ALLOWED[self._state]:
                 raise InvalidTransition(f"{self._state.value} -> {target.value} is not allowed")
+            verification_edges = {
+                (SeatState.STRATA_YIELDING, SeatState.COMFYUI_ACTIVE),
+                (SeatState.COMFYUI_RELEASING, SeatState.STRATA_RESTORING),
+                (SeatState.STRATA_RESTORING, SeatState.STRATA_ACTIVE),
+            }
+            if (self._state, target) in verification_edges and not verified:
+                raise InvalidTransition(
+                    f"{self._state.value} -> {target.value} requires verified=True"
+                )
             return self._record(target, reason)
 
     def fault(self, reason: str) -> StateEvent:
