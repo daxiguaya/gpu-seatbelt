@@ -32,6 +32,14 @@ def build_parser() -> argparse.ArgumentParser:
     proxy.add_argument("--strata-url", default="http://127.0.0.1:8095")
     proxy.add_argument("--port", type=int, default=8096)
     proxy.add_argument(
+        "--state-file",
+        default=os.environ.get(
+            "GPU_SEATBELT_STATE_FILE",
+            r"E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.state.json",
+        ),
+        help="shared coordinator state journal; non-active or invalid state starts closed",
+    )
+    proxy.add_argument(
         "--token-env",
         default="GPU_SEATBELT_PROXY_TOKEN",
         help="environment variable containing the proxy control token",
@@ -103,9 +111,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             from gpu_seatbelt.proxy import create_proxy_app
         except ImportError as exc:
             parser.error(f"proxy dependencies missing; install gpu-seatbelt[proxy]: {exc}")
+        from gpu_seatbelt.proxy_state import gate_for_state_file
+
         app = create_proxy_app(
             args.strata_url,
-            StrataRequestGate(),
+            gate_for_state_file(args.state_file),
             control_token=token,
         )
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
