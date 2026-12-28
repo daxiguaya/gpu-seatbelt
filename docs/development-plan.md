@@ -56,12 +56,14 @@ Exit criteria: ComfyUI cannot execute GPU work without a coordinator grant.
 
 ## Milestone 5 — Strata API Proxy
 
-- [ ] Preserve HTTP semantics and SSE streaming.
-- [ ] Count in-flight requests until stream completion.
-- [ ] Gate generation routes while ComfyUI owns GPU.
-- [ ] Bounded request queue and client-disconnect handling.
+- [x] Preserve HTTP semantics and SSE streaming.
+- [x] Count in-flight requests until stream completion.
+- [x] Gate generation routes while ComfyUI owns GPU.
+- [x] Bounded request queue and client-disconnect cleanup.
 - [ ] Verify Open WebUI integration without editing its installed source.
 - [ ] Document direct-access bypass risks.
+
+Current implementation: optional FastAPI/httpx reverse proxy and an async request gate. Simulated tests verify SSE bytes, generation blocking, read-only status passthrough, and lease release. Open WebUI has not yet been pointed at the proxy; actual client disconnect and long-lived SSE behavior still require live validation.
 
 Exit criteria: all Strata generation requests from Open WebUI pass through the gate.
 
