@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -102,10 +103,10 @@ def create_proxy_app(
             for key, value in request.headers.items()
             if key.lower() not in _HOP_BY_HOP
         }
-        body = await request.body()
         client: httpx.AsyncClient = app.state.upstream
 
         try:
+            body = await request.body()
             upstream_request = client.build_request(
                 request.method, url, headers=headers, content=body
             )
@@ -124,7 +125,7 @@ def create_proxy_app(
             for key, value in upstream.headers.items()
             if key.lower() not in _HOP_BY_HOP
         }
-        finalize_lock = __import__("asyncio").Lock()
+        finalize_lock = asyncio.Lock()
         finalized = False
 
         async def finalize() -> None:
