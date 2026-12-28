@@ -150,6 +150,11 @@ class HandoffCoordinator:
         if not await step():
             raise HandoffFailed(message)
 
+    def persist_stable_state(self) -> None:
+        if self.machine.state is not SeatState.STRATA_ACTIVE:
+            raise HandoffFailed("cannot persist stable ownership while coordinator is not active")
+        self._persist_state()
+
     def _transition(self, target: SeatState, reason: str, *, verified: bool = False) -> None:
         self.machine.transition(target, reason, verified=verified)
         self._persist_state()
