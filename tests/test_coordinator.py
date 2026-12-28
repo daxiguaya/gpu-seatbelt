@@ -133,3 +133,41 @@ def test_gate_open_failure_is_reclosed_and_faulted(tmp_path) -> None:
         asyncio.run(coordinator.run_comfyui_window(make_step()))
     assert coordinator.machine.state is SeatState.FAULTED
     assert gate.accepting is False
+
+
+def test_split_session_holds_locks_until_explicit_end(tmp_path) -> None:
+    gate = StrataRequestGate()
+    calls: list[str] = []
+
+    def named(name: str):
+        async def step() -> bool:
+            calls.append(name)
+            return True
+        return step
+
+    steps = HandoffSteps(
+        drain_strata=named("drain_strata"),
+        yield_strata=named("yield_strata"),
+        verify_comfyui_ready=named("verify_comfyui"),
+        drain_comfyui=named("drain_comfyui"),
+        release_comfyui=named("release_comfyui"),
+        restore_strata=named("restore_strata"),
+        verify_strata_ready=named("verify_strata"),
+    )
+    coordinator = HandoffCoordinator(InterProcessLock(tmp_path / "gpu.lock"), steps, gate)
+
+    async def run() -> None:
+        await coordinator.begin_comfyui_session()
+        assert coordinator.machine.state is SeatState.COMFYUI_ACTIVE
+        assert gate.accepting is False
+        assert coordinator.lock._file is not None
+        await coordinator.end_comfyui_session()
+        assert coordinator.machine.state is SeatState.STRATA_ACTIVE
+        assert gate.accepting is True
+        assert coordinator.lock._file is None
+
+    asyncio.run(run())
+    assert calls == [
+        "drain_strata", "yield_strata", "verify_comfyui",
+        "drain_comfyui", "release_comfyui", "restore_strata", "verify_strata",
+    ]
