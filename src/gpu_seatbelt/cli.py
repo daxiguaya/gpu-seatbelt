@@ -41,18 +41,20 @@ def run_status(
 
     strata = probe_strata(strata_url, timeout)
     comfyui = probe_comfyui(comfyui_url, timeout)
+    strata_summary = summarize_strata(strata)
+    comfyui_summary = summarize_comfyui(comfyui)
     report = {
         "mode": "read-only",
-        "strata": {"probe": strata.to_dict(), "summary": summarize_strata(strata)},
-        "comfyui": {"probe": comfyui.to_dict(), "summary": summarize_comfyui(comfyui)},
+        "strata": {"probe": strata.to_dict(), "summary": strata_summary},
+        "comfyui": {"probe": comfyui.to_dict(), "summary": comfyui_summary},
     }
 
     if as_json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
         for name, result, summary in (
-            ("Strata", strata, report["strata"]["summary"]),
-            ("ComfyUI", comfyui, report["comfyui"]["summary"]),
+            ("Strata", strata, strata_summary),
+            ("ComfyUI", comfyui, comfyui_summary),
         ):
             state = "OK" if result.ok else "UNAVAILABLE"
             print(f"{name}: {state} ({result.elapsed_ms:.1f} ms)")
