@@ -176,3 +176,66 @@ def test_guard_install_is_idempotent() -> None:
     second = ComfyUIGuard()
     assert first.install(Executor, Queue, coordinator) is True
     assert second.install(Executor, Queue, coordinator) is False
+
+
+def test_guard_and_coordinator_keep_queue_paused_until_strata_restored(tmp_path) -> None:
+    from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffSteps
+    from gpu_seatbelt.locking import InterProcessLock
+    from gpu_seatbelt.state import SeatState
+    from gpu_seatbelt.gate import StrataRequestGate
+
+    class Executor:
+        async def execute_async(self, value: str) -> str:
+            return value
+
+    class Queue(FakeQueue):
+        pass
+
+    async def scenario() -> None:
+        gate = StrataRequestGate()
+        release_started = asyncio.Event()
+        release_continue = asyncio.Event()
+        guard = ComfyUIGuard()
+
+        async def success() -> bool:
+            return True
+
+        async def release_models() -> bool:
+            release_started.set()
+            await release_continue.wait()
+            return True
+
+        steps = HandoffSteps(
+            drain_strata=success,
+            yield_strata=success,
+            verify_comfyui_ready=success,
+            drain_comfyui=guard.execution_idle,
+            release_comfyui=release_models,
+            restore_strata=success,
+            verify_strata_ready=success,
+        )
+        coordinator = HandoffCoordinator(
+            InterProcessLock(tmp_path / "gpu.lock"), steps, gate
+        )
+        assert guard.install(Executor, Queue, coordinator) is True
+        executor = Executor()
+        queue = Queue()
+        queue.currently_running[9] = ("active", 9)
+        queue.pending.append(("next", 10))
+
+        await executor.execute_async("finished")
+        assert coordinator.machine.state is SeatState.COMFYUI_ACTIVE
+        queue.task_done(9, {}, None)
+        await release_started.wait()
+        assert coordinator.machine.state is SeatState.COMFYUI_RELEASING
+        assert gate.accepting is False
+        assert queue.get(timeout=0) is None
+
+        release_continue.set()
+        assert guard._release_task is not None
+        await guard._release_task
+        assert coordinator.machine.state is SeatState.STRATA_ACTIVE
+        assert gate.accepting is True
+        assert queue.get(timeout=0) == (("next", 10), 10)
+
+    asyncio.run(scenario())
