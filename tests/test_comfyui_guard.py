@@ -5,6 +5,10 @@ import threading
 from typing import Any
 
 from gpu_seatbelt.comfyui_guard import ComfyUIGuard
+from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffSteps
+from gpu_seatbelt.gate import StrataRequestGate
+from gpu_seatbelt.locking import InterProcessLock
+from gpu_seatbelt.state import SeatState
 
 
 class FakeCoordinator:
@@ -179,11 +183,6 @@ def test_guard_install_is_idempotent() -> None:
 
 
 def test_guard_and_coordinator_keep_queue_paused_until_strata_restored(tmp_path) -> None:
-    from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffSteps
-    from gpu_seatbelt.locking import InterProcessLock
-    from gpu_seatbelt.state import SeatState
-    from gpu_seatbelt.gate import StrataRequestGate
-
     class Executor:
         async def execute_async(self, value: str) -> str:
             return value
