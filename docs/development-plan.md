@@ -49,7 +49,7 @@ Exit criteria: repeated yield/restore cycles complete without unloading the Stra
 - [x] Guard announces intent by wrapping PromptExecutor.execute_async before GPU execution/model staging.
 - [x] Queue drain and asynchronous `/free` completion polling with CUDA free-memory verification.
 - [x] Version adapter for the pinned ComfyUI v0.49.0 release (source commit 81ede54).
-- [x] Simulated failure-path test restores Strata after a ComfyUI execution exception.
+- [x] Coordinator helper restores Strata after a workload exception; the live Guard deliberately faults closed on a framework-level executor exception because ComfyUI queue cleanup may be incomplete.
 - [ ] Live queue-race and process-restart tests.
 - [ ] Verify output image retrieval remains valid after `/free`.
 
