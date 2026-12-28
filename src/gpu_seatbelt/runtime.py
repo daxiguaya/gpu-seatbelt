@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -80,13 +81,42 @@ class HandoffRuntime:
     proxy_gate: ProxyGateClient
 
     async def activate(self) -> None:
-        if self.coordinator.machine.state.value != "strata_active":
-            raise RuntimeError("persisted GPU ownership is faulted; manual recovery required")
-        if not await self.strata.is_healthy():
-            raise RuntimeError("Strata is not healthy or still has in-flight requests")
-        await self.strata.capture_baseline()
-        self.coordinator.persist_stable_state()
-        await self.proxy_gate.open()
+        try:
+            if self.coordinator.machine.state.value != "strata_active":
+                raise RuntimeError("persisted GPU ownership is faulted; manual recovery required")
+            if not await self.strata.is_healthy():
+                raise RuntimeError("Strata is not healthy or still has in-flight requests")
+            await self.strata.capture_baseline()
+            self.coordinator.persist_stable_state()
+            await self.proxy_gate.open()
+        except Exception as exc:
+            self.coordinator.mark_faulted(
+                f"startup activation failed: {type(exc).__name__}: {exc}"
+            )
+            raise
+
+
+def _write_fault_state(config: RuntimeConfig, reason: str) -> None:
+    path = config.state_path or config.lock_path.with_name(
+        config.lock_path.name + ".state.json"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=path.name + ".", suffix=".tmp", dir=path.parent
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "state": "faulted", "reason": reason}, stream)
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
 
 
 def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime:
@@ -95,7 +125,13 @@ def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime
     proxy_gate = ProxyGateClient(config.proxy_control_url, token=config.proxy_control_token)
     # Close admission before installing the executor hook. If bootstrap fails,
     # the proxy remains closed instead of silently running without the Guard.
-    proxy_gate.close_now()
+    try:
+        proxy_gate.close_now()
+    except Exception as exc:
+        _write_fault_state(
+            config, f"proxy gate unavailable during Guard startup: {type(exc).__name__}: {exc}"
+        )
+        raise
     guard = ComfyUIGuard()
 
     async def drain_strata() -> bool:
@@ -151,7 +187,13 @@ def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime
         gate_drain_timeout=config.gate_drain_timeout,
         state_path=config.state_path,
     )
-    guard.install(executor_class, coordinator)
+    try:
+        guard.install(executor_class, coordinator)
+    except Exception as exc:
+        coordinator.mark_faulted(
+            f"ComfyUI Guard installation failed: {type(exc).__name__}: {exc}"
+        )
+        raise
     return HandoffRuntime(coordinator, guard, strata, comfyui, proxy_gate)
 
 
