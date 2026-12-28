@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+
 import httpx
-import pytest
 from fastapi.testclient import TestClient
 
 from gpu_seatbelt.gate import StrataRequestGate
@@ -14,7 +15,7 @@ def test_proxy_preserves_sse_and_releases_gate_after_stream() -> None:
         return httpx.Response(
             200,
             headers={"content-type": "text/event-stream", "x-upstream": "strata"},
-            content=b"data: first\\n\\ndata: [DONE]\\n\\n",
+            content=b"data: first\n\ndata: [DONE]\n\n",
         )
 
     upstream_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
@@ -29,11 +30,9 @@ def test_proxy_preserves_sse_and_releases_gate_after_stream() -> None:
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("text/event-stream")
             assert response.headers["x-upstream"] == "strata"
-            assert response.content == b"data: first\\n\\ndata: [DONE]\\n\\n"
+            assert response.content == b"data: first\n\ndata: [DONE]\n\n"
             assert gate.in_flight == 0
     finally:
-        import asyncio
-
         asyncio.run(upstream_client.aclose())
 
 
