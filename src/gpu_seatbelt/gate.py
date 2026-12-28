@@ -19,6 +19,22 @@ class GateTimeout(GateError):
     """Raised when a generation request cannot be admitted in time."""
 
 
+class GateLease:
+    """Idempotent release token for a single admitted generation request."""
+
+    def __init__(self, gate: StrataRequestGate) -> None:
+        self._gate = gate
+        self._released = False
+        self._lock = asyncio.Lock()
+
+    async def release(self) -> None:
+        async with self._lock:
+            if self._released:
+                return
+            self._released = True
+            await self._gate._leave()
+
+
 class StrataRequestGate:
     """Counts active requests until their response stream has fully completed.
 
@@ -48,13 +64,17 @@ class StrataRequestGate:
     def accepting(self) -> bool:
         return self._accepting
 
+    async def acquire(self) -> GateLease:
+        await self._enter()
+        return GateLease(self)
+
     @asynccontextmanager
     async def request(self) -> AsyncIterator[None]:
-        await self._enter()
+        lease = await self.acquire()
         try:
             yield
         finally:
-            await self._leave()
+            await lease.release()
 
     async def _enter(self) -> None:
         async with self._condition:
