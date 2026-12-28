@@ -1,0 +1,146 @@
+"""Runtime composition for the ComfyUI PromptExecutor Guard."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from gpu_seatbelt.comfyui import ComfyUIAdapter
+from gpu_seatbelt.comfyui_guard import ComfyUIGuard
+from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffSteps
+from gpu_seatbelt.locking import InterProcessLock
+from gpu_seatbelt.remote_gate import ProxyGateClient
+from gpu_seatbelt.strata import StrataElasticAdapter
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeConfig:
+    strata_url: str
+    comfyui_url: str
+    proxy_control_url: str
+    proxy_control_token: str
+    lock_path: Path
+    state_path: Path | None = None
+    reserve_mib: int = 8000
+    min_cache_reduction_mib: float = 1024.0
+    min_free_vram_mib: float = 4096.0
+    min_comfyui_release_mib: float = 64.0
+    cache_restore_ratio: float = 0.9
+    operation_timeout: float = 60.0
+    gate_drain_timeout: float = 120.0
+
+    def __post_init__(self) -> None:
+        if not self.proxy_control_token.strip():
+            raise ValueError("proxy_control_token must not be empty")
+        if self.reserve_mib < 0:
+            raise ValueError("reserve_mib must be non-negative")
+        if self.min_cache_reduction_mib <= 0 or self.min_free_vram_mib < 0:
+            raise ValueError("invalid Strata VRAM verification thresholds")
+        if self.min_comfyui_release_mib <= 0:
+            raise ValueError("min_comfyui_release_mib must be positive")
+        if not 0 < self.cache_restore_ratio <= 1:
+            raise ValueError("cache_restore_ratio must be in (0, 1]")
+        if self.operation_timeout <= 0 or self.gate_drain_timeout <= 0:
+            raise ValueError("timeouts must be positive")
+
+
+def load_runtime_config(path: str | Path) -> RuntimeConfig:
+    config_path = Path(path)
+    payload: Any = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("runtime config must be a JSON object")
+    return RuntimeConfig(
+        strata_url=payload.get("strata_url", "http://127.0.0.1:8095"),
+        comfyui_url=payload.get("comfyui_url", "http://127.0.0.1:8188"),
+        proxy_control_url=payload.get("proxy_control_url", "http://127.0.0.1:8096"),
+        proxy_control_token=payload["proxy_control_token"],
+        lock_path=Path(payload.get(
+            "lock_path", r"E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.lock"
+        )),
+        state_path=Path(payload["state_path"]) if payload.get("state_path") else None,
+        reserve_mib=int(payload.get("reserve_mib", 8000)),
+        min_cache_reduction_mib=float(payload.get("min_cache_reduction_mib", 1024)),
+        min_free_vram_mib=float(payload.get("min_free_vram_mib", 4096)),
+        min_comfyui_release_mib=float(payload.get("min_comfyui_release_mib", 64)),
+        cache_restore_ratio=float(payload.get("cache_restore_ratio", 0.9)),
+        operation_timeout=float(payload.get("operation_timeout", 60)),
+        gate_drain_timeout=float(payload.get("gate_drain_timeout", 120)),
+    )
+
+
+@dataclass(slots=True)
+class HandoffRuntime:
+    coordinator: HandoffCoordinator
+    guard: ComfyUIGuard
+    strata: StrataElasticAdapter
+    comfyui: ComfyUIAdapter
+
+
+def build_runtime(config: RuntimeConfig, executor_class: type) -> HandoffRuntime:
+    strata = StrataElasticAdapter(config.strata_url, enabled=True)
+    comfyui = ComfyUIAdapter(config.comfyui_url, enabled=True)
+    proxy_gate = ProxyGateClient(config.proxy_control_url, token=config.proxy_control_token)
+    guard = ComfyUIGuard()
+
+    async def drain_strata() -> bool:
+        await strata.wait_until_idle(timeout=config.gate_drain_timeout)
+        await strata.capture_baseline()
+        return True
+
+    async def yield_strata() -> bool:
+        await strata.yield_expert_cache(
+            reserve_mib=config.reserve_mib,
+            min_reduction_mib=config.min_cache_reduction_mib,
+            min_free_vram_mib=config.min_free_vram_mib,
+            timeout=config.operation_timeout,
+        )
+        return True
+
+    async def verify_comfyui_ready() -> bool:
+        return await comfyui.cuda_free_mib() >= config.min_free_vram_mib
+
+    async def drain_comfyui() -> bool:
+        return await guard.execution_idle()
+
+    async def release_comfyui() -> bool:
+        await comfyui.free_models_and_verify(
+            minimum_free_increase_mib=config.min_comfyui_release_mib,
+            timeout=config.operation_timeout,
+            queue_safe=guard.execution_idle,
+        )
+        return True
+
+    async def restore_strata() -> bool:
+        await strata.restore_expert_cache(timeout=config.operation_timeout)
+        return True
+
+    async def verify_strata_ready() -> bool:
+        return await strata.is_cache_restored(
+            minimum_ratio=config.cache_restore_ratio
+        )
+
+    steps = HandoffSteps(
+        drain_strata=drain_strata,
+        yield_strata=yield_strata,
+        verify_comfyui_ready=verify_comfyui_ready,
+        drain_comfyui=drain_comfyui,
+        release_comfyui=release_comfyui,
+        restore_strata=restore_strata,
+        verify_strata_ready=verify_strata_ready,
+    )
+    coordinator = HandoffCoordinator(
+        InterProcessLock(config.lock_path),
+        steps,
+        proxy_gate,
+        gate_drain_timeout=config.gate_drain_timeout,
+        state_path=config.state_path,
+    )
+    guard.install(executor_class, coordinator)
+    return HandoffRuntime(coordinator, guard, strata, comfyui)
+
+
+def install_from_config(path: str | Path, executor_class: type) -> HandoffRuntime:
+    return build_runtime(load_runtime_config(path), executor_class)
