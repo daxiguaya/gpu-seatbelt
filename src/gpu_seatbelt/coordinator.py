@@ -114,7 +114,7 @@ class HandoffCoordinator:
             except asyncio.CancelledError as exc:
                 # The executor has unwound its finally block; complete GPU cleanup.
                 workload_error = exc
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 # Still free models and restore Strata before propagating.
                 workload_error = exc
             self._transition(SeatState.COMFYUI_DRAINING, "stop accepting ComfyUI work")
