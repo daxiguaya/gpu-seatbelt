@@ -10,21 +10,21 @@
 
 ## Milestone 1 — Read-only diagnostics
 
-- [ ] Python package and Windows-friendly CLI.
-- [ ] Probe Strata `/v1/status` and ComfyUI `/queue`.
+- [x] Python package and Windows-friendly CLI.
+- [x] Probe Strata `/v1/status` and ComfyUI `/queue`.
 - [ ] Report process/API reachability, queue state, and observed GPU memory.
-- [ ] No POST requests and no changes to either application.
+- [x] No POST requests and no changes to either application.
 - [ ] Unit tests using recorded fixture payloads.
 
-Exit criteria: diagnostics are safe to run against the live workstation and do not mutate application state.
+Current implementation: GET-only endpoint probes, basic queue/cache field summaries, JSON output, and unit-test fixtures are committed. The live workstation payloads and GPU telemetry are not yet validated.\n\nExit criteria: diagnostics are safe to run against the live workstation and do not mutate application state.
 
 ## Milestone 2 — Coordinator core
 
-- [ ] Explicit state machine.
+- [x] Explicit state machine.
 - [ ] Cross-process lock and single-writer ownership.
 - [ ] In-flight request accounting interface.
 - [ ] Bounded waits, cancellation, and transition journal.
-- [ ] Deterministic unit tests for normal and fault transitions.
+- [x] Deterministic unit tests for normal and fault transitions.
 
 Exit criteria: all transition logic is testable without a GPU or running Strata/ComfyUI.
 
