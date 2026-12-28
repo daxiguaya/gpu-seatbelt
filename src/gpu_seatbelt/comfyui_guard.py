@@ -39,7 +39,7 @@ class ComfyUIGuard:
             lock = getattr(executor, "_gpu_seatbelt_execution_lock", None)
             if lock is None:
                 lock = asyncio.Lock()
-                setattr(executor, "_gpu_seatbelt_execution_lock", lock)
+                executor._gpu_seatbelt_execution_lock = lock
             async with lock:
                 async def workload() -> Any:
                     guard._active = True
