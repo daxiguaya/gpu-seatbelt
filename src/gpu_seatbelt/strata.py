@@ -1,0 +1,165 @@
+"""Opt-in Strata Elastic VRAM adapter with observed-state verification."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from typing import Any
+
+
+JsonObject = dict[str, Any]
+Transport = Callable[[str, str, JsonObject | None, float], JsonObject]
+
+
+class StrataAdapterError(RuntimeError):
+    """Raised when Strata cannot be controlled or verified safely."""
+
+
+def _http_json(method: str, url: str, body: JsonObject | None, timeout: float) -> JsonObject:
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise StrataAdapterError(f"{method} {url} failed: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise StrataAdapterError(f"{method} {url} returned a non-object JSON response")
+    return payload
+
+
+def _values_for_key(value: Any, wanted: str) -> list[Any]:
+    found: list[Any] = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key.lower() == wanted:
+                found.append(child)
+            found.extend(_values_for_key(child, wanted))
+    elif isinstance(value, list):
+        for child in value:
+            found.extend(_values_for_key(child, wanted))
+    return found
+
+
+def _number(payload: JsonObject, key: str) -> float:
+    values = _values_for_key(payload, key)
+    if len(values) != 1 or isinstance(values[0], bool) or not isinstance(values[0], (int, float)):
+        raise StrataAdapterError(f"status must contain exactly one numeric {key!r} field")
+    return float(values[0])
+
+
+class StrataElasticAdapter:
+    """Controls /v1/vram only when explicitly enabled; verifies /v1/status."""
+
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:8095",
+        *,
+        enabled: bool = False,
+        timeout: float = 5.0,
+        poll_interval: float = 0.5,
+        transport: Transport = _http_json,
+    ) -> None:
+        if timeout <= 0 or poll_interval <= 0:
+            raise ValueError("timeout and poll_interval must be positive")
+        self.base_url = base_url.rstrip("/")
+        self.enabled = enabled
+        self.timeout = timeout
+        self.poll_interval = poll_interval
+        self.transport = transport
+        self._baseline_cache_mib: float | None = None
+
+    async def _request(
+        self, method: str, path: str, body: JsonObject | None = None
+    ) -> JsonObject:
+        return await asyncio.to_thread(
+            self.transport, method, f"{self.base_url}{path}", body, self.timeout
+        )
+
+    async def read_status(self) -> JsonObject:
+        return await self._request("GET", "/v1/status")
+
+    async def capture_baseline(self) -> float:
+        status = await self.read_status()
+        cache = _number(status, "expert_cache_mib")
+        _number(status, "expert_cache_full_mib")
+        self._baseline_cache_mib = cache
+        return cache
+
+    async def yield_expert_cache(
+        self,
+        *,
+        reserve_mib: int,
+        min_reduction_mib: float,
+        min_free_vram_mib: float,
+        timeout: float = 30.0,
+    ) -> JsonObject:
+        self._require_enabled()
+        if reserve_mib < 0 or min_reduction_mib <= 0 or min_free_vram_mib < 0:
+            raise ValueError("invalid VRAM verification thresholds")
+        if self._baseline_cache_mib is None:
+            await self.capture_baseline()
+        await self._request("POST", "/v1/vram", {"reserve_mib": reserve_mib})
+        return await self._wait_for(
+            lambda status: (
+                _number(status, "in_flight") == 0
+                and _number(status, "expert_cache_mib")
+                <= self._baseline_cache_mib - min_reduction_mib
+                and _number(status, "vram_free_mib") >= min_free_vram_mib
+            ),
+            timeout,
+            "Strata Expert Cache yield / free VRAM was not verified",
+        )
+
+    async def restore_expert_cache(
+        self, *, minimum_restore_ratio: float = 0.9, timeout: float = 45.0
+    ) -> JsonObject:
+        self._require_enabled()
+        if self._baseline_cache_mib is None:
+            raise StrataAdapterError("capture the initial Strata cache baseline before restore")
+        if not 0 < minimum_restore_ratio <= 1:
+            raise ValueError("minimum_restore_ratio must be in (0, 1]")
+        await self._request("POST", "/v1/vram", {"reserve_mib": None})
+        return await self._wait_for(
+            lambda status: (
+                _number(status, "in_flight") == 0
+                and _number(status, "expert_cache_mib")
+                >= self._baseline_cache_mib * minimum_restore_ratio
+            ),
+            timeout,
+            "Strata Expert Cache restoration was not verified",
+        )
+
+    async def _wait_for(
+        self, predicate: Callable[[JsonObject], bool], timeout: float, message: str
+    ) -> JsonObject:
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+        deadline = time.monotonic() + timeout
+        last_error: Exception | None = None
+        while time.monotonic() < deadline:
+            try:
+                status = await self.read_status()
+                if predicate(status):
+                    return status
+                last_error = None
+            except StrataAdapterError as exc:
+                last_error = exc
+            await asyncio.sleep(min(self.poll_interval, max(0.0, deadline - time.monotonic())))
+        detail = f": {last_error}" if last_error else ""
+        raise StrataAdapterError(f"{message}{detail}")
+
+    def _require_enabled(self) -> None:
+        if not self.enabled:
+            raise StrataAdapterError(
+                "mutating Strata operations are disabled; construct with enabled=True explicitly"
+            )
