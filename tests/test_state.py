@@ -68,3 +68,9 @@ def test_transition_requires_reason() -> None:
     machine = SeatStateMachine()
     with pytest.raises(ValueError):
         machine.transition(SeatState.STRATA_DRAINING, " ")
+
+
+
+def test_state_machine_can_start_from_persisted_state() -> None:
+    machine = SeatStateMachine(SeatState.FAULTED)
+    assert machine.state is SeatState.FAULTED
