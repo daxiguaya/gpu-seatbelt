@@ -38,3 +38,30 @@ def test_guard_install_is_idempotent() -> None:
     second = ComfyUIGuard()
     assert first.install(AnotherFakeExecutor, coordinator) is True
     assert second.install(AnotherFakeExecutor, coordinator) is False
+
+
+def test_guard_serializes_concurrent_prompt_executor_runs() -> None:
+    class ConcurrentExecutor:
+        active = 0
+        maximum_active = 0
+
+        async def execute_async(self, value: str) -> str:
+            self.active += 1
+            self.maximum_active = max(self.maximum_active, self.active)
+            await asyncio.sleep(0.01)
+            self.active -= 1
+            return value
+
+    coordinator = FakeCoordinator()
+    guard = ComfyUIGuard()
+    guard.install(ConcurrentExecutor, coordinator)
+    executor = ConcurrentExecutor()
+
+    async def run():
+        return await asyncio.gather(
+            executor.execute_async("one"),
+            executor.execute_async("two"),
+        )
+
+    assert asyncio.run(run()) == ["one", "two"]
+    assert executor.maximum_active == 1
