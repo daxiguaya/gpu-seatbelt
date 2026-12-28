@@ -16,7 +16,7 @@ logger = logging.getLogger("gpu-seatbelt")
 _config_path = Path(
     os.environ.get(
         "GPU_SEATBELT_CONFIG",
-        r"E:\\AI\\Applications\\GPUSeatbelt\\config.json",
+        r"E:/AI/Applications/GPUSeatbelt/config.json",
     )
 )
 
