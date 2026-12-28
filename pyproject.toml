@@ -23,6 +23,13 @@ dev = [
   "httpx>=0.28",
 ]
 
+[project.optional-dependencies]
+proxy = [
+  "fastapi>=0.115",
+  "httpx>=0.28",
+  "uvicorn>=0.34",
+]
+
 [project.scripts]
 gpu-seatbelt = "gpu_seatbelt.cli:main"
 
