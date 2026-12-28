@@ -58,7 +58,7 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
         proxy_control_url=payload.get("proxy_control_url", "http://127.0.0.1:8096"),
         proxy_control_token=payload["proxy_control_token"],
         lock_path=Path(payload.get(
-            "lock_path", r"E:\\AI\\Data\\GPUSeatbelt\\gpu-seatbelt.lock"
+            "lock_path", r"E:/AI/Data/GPUSeatbelt/gpu-seatbelt.lock"
         )),
         state_path=Path(payload["state_path"]) if payload.get("state_path") else None,
         reserve_mib=int(payload.get("reserve_mib", 8000)),
