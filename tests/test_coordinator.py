@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffFailed, HandoffSteps
+from gpu_seatbelt.locking import InterProcessLock
+from gpu_seatbelt.state import SeatState
+
+
+def make_step(result: bool = True):
+    async def step() -> bool:
+        return result
+    return step
+
+
+def test_handoff_runs_in_verified_order(tmp_path) -> None:
+    calls: list[str] = []
+
+    def named(name: str):
+        async def step() -> bool:
+            calls.append(name)
+            return True
+        return step
+
+    steps = HandoffSteps(
+        drain_strata=named("drain_strata"),
+        yield_strata=named("yield_strata"),
+        verify_comfyui_ready=named("verify_comfyui"),
+        drain_comfyui=named("drain_comfyui"),
+        release_comfyui=named("release_comfyui"),
+        restore_strata=named("restore_strata"),
+        verify_strata_ready=named("verify_strata"),
+    )
+    async def workload() -> bool:
+        calls.append("workload")
+        return True
+
+    coordinator = HandoffCoordinator(InterProcessLock(tmp_path / "gpu.lock"), steps)
+    asyncio.run(coordinator.run_comfyui_window(workload))
+    assert calls == [
+        "drain_strata", "yield_strata", "verify_comfyui", "workload",
+        "drain_comfyui", "release_comfyui", "restore_strata", "verify_strata",
+    ]
+    assert coordinator.machine.state is SeatState.STRATA_ACTIVE
+
+
+def test_failed_release_faults_closed(tmp_path) -> None:
+    steps = HandoffSteps(
+        drain_strata=make_step(),
+        yield_strata=make_step(),
+        verify_comfyui_ready=make_step(),
+        drain_comfyui=make_step(),
+        release_comfyui=make_step(False),
+        restore_strata=make_step(),
+        verify_strata_ready=make_step(),
+    )
+    coordinator = HandoffCoordinator(InterProcessLock(tmp_path / "gpu.lock"), steps)
+    with pytest.raises(HandoffFailed):
+        asyncio.run(coordinator.run_comfyui_window(make_step()))
+    assert coordinator.machine.state is SeatState.FAULTED
