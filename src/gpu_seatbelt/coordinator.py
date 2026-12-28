@@ -125,6 +125,8 @@ class HandoffCoordinator:
             return SeatState.STRATA_ACTIVE
         try:
             payload = json.loads(self.state_path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return SeatState.FAULTED
             if payload.get("version") != 1:
                 raise ValueError("unsupported state file version")
             state = SeatState(payload["state"])
