@@ -1,0 +1,87 @@
+# Deployment and rollback (not yet live-approved)
+
+This is an installation plan for the target Windows workstation. Do not enable
+shared-GPU operation until the remaining live checks in the development plan
+are complete.
+
+## Components and ports
+
+| Component | Address | Purpose |
+|---|---|---|
+| Strata | `127.0.0.1:8095` | Original OpenAI-compatible API and Elastic VRAM control |
+| GPU Seatbelt proxy | `127.0.0.1:8096` | OpenAI route allowlist, SSE streaming, generation gate |
+| ComfyUI | `127.0.0.1:8188` | Existing native image workflow |
+
+The proxy forwards only approved OpenAI generation routes and read-only
+model/status routes. It rejects direct calls such as `POST /v1/vram`. The
+authenticated control API is separate from the OpenAI route allowlist.
+
+## Installation layout
+
+Recommended paths:
+
+- Repository/package: `E:\AI\Applications\GPUSeatbelt`
+- Runtime config: `E:\AI\Applications\GPUSeatbelt\config.json`
+- State journal: `E:\AI\Data\GPUSeatbelt\gpu-seatbelt.lock.state.json`
+- Lock file: `E:\AI\Data\GPUSeatbelt\gpu-seatbelt.lock`
+- ComfyUI custom node: `ComfyUI\custom_nodes\gpu_seatbelt`
+
+Copy `config.example.json` to `config.json`, then replace
+`proxy_control_token` with a long random secret. Do not commit the runtime
+config or token. The same secret must be present in the proxy process
+environment as `GPU_SEATBELT_PROXY_TOKEN`.
+
+## Startup order
+
+1. Start Strata and verify its original API is healthy.
+2. Start the proxy using the package's optional proxy dependencies:
+   `python -m pip install -e ".[proxy]"`, then set
+   `GPU_SEATBELT_PROXY_TOKEN` and
+   `GPU_SEATBELT_STATE_FILE`, and run `gpu-seatbelt proxy`.
+3. Install the package into the Python environment used by ComfyUI. Copy
+   `custom_nodes/gpu_seatbelt` from this repository into ComfyUI's
+   `custom_nodes` directory.
+4. Set `GPU_SEATBELT_CONFIG` and the same
+   `GPU_SEATBELT_PROXY_TOKEN` in the ComfyUI process environment, then start
+   ComfyUI.
+5. The custom-node bootstrap closes proxy admission, installs the pinned
+   PromptExecutor hook, verifies Strata health, writes the stable state
+   journal, and only then opens proxy admission. If bootstrap or health
+   verification fails, the proxy should remain closed.
+6. Only after live validation, change the Open WebUI Strata connection's Base
+   URL from the original Strata endpoint to
+   `http://127.0.0.1:8096/v1`. Keep the native ComfyUI workflow unchanged.
+
+Start the proxy before ComfyUI. If the proxy is unavailable during custom-node
+bootstrap, ComfyUI Guard initialization fails and the state journal is marked
+faulted; restart in the correct order after reviewing the failure.
+
+## Validation before normal use
+
+- `GET http://127.0.0.1:8096/__seatbelt/health` reports
+  `accepting_generations: true` only after Guard activation.
+- Read-only diagnostics show Strata and ComfyUI reachable.
+- A test request through the proxy preserves streamed response bytes.
+- A ComfyUI workflow completes and its output image remains readable through
+  `/view` after model release.
+- A complete Strata → ComfyUI → Strata cycle verifies actual Expert Cache,
+  ComfyUI CUDA free-memory, and Strata readiness values.
+- Repeat the cycle, then test an execution exception and process restart.
+
+Do not use the proxy as a security boundary against hostile local processes.
+Any client that talks directly to Strata on port 8095 bypasses proxy admission.
+Keep the original endpoints local and restrict which applications can access
+them.
+
+## Rollback
+
+1. Stop ComfyUI and the GPU Seatbelt proxy.
+2. Restore the Open WebUI Strata Base URL to its original
+   `http://127.0.0.1:8095/v1` value.
+3. Remove the `gpu_seatbelt` custom-node directory from ComfyUI.
+4. Leave the state journal in place for diagnosis. Do not delete a
+   `faulted` journal to force startup; recovery must verify actual Strata and
+   ComfyUI state first.
+
+No workflow JSON, Open WebUI installed source, generated image files, or model
+files need to be changed by this installation.
