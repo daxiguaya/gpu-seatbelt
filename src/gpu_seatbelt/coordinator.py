@@ -9,6 +9,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from gpu_seatbelt.gate import StrataRequestGate
 from gpu_seatbelt.locking import InterProcessLock
@@ -16,6 +17,7 @@ from gpu_seatbelt.state import SeatState, SeatStateMachine
 
 
 AsyncStep = Callable[[], Awaitable[bool]]
+AsyncWorkload = Callable[[], Awaitable[Any]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +64,7 @@ class HandoffCoordinator:
             self.request_gate.close_now()
         self._async_lock = asyncio.Lock()
 
-    async def run_comfyui_window(self, workload: AsyncStep) -> None:
+    async def run_comfyui_window(self, workload: AsyncWorkload) -> None:
         """Yield GPU, run one workload, release ComfyUI, then restore Strata.
 
         The caller must only invoke this after its request gate has prevented
@@ -93,7 +95,7 @@ class HandoffCoordinator:
             finally:
                 self.lock.release()
 
-    async def _handoff(self, workload: AsyncStep) -> None:
+    async def _handoff(self, workload: AsyncWorkload) -> None:
         try:
             self._transition(SeatState.STRATA_DRAINING, "block new work and drain Strata")
             await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
@@ -106,7 +108,7 @@ class HandoffCoordinator:
             self._transition(
                 SeatState.COMFYUI_ACTIVE, "verified GPU handoff to ComfyUI", verified=True
             )
-            await self._require(workload, "ComfyUI workload failed")
+            await workload()
             self._transition(SeatState.COMFYUI_DRAINING, "stop accepting ComfyUI work")
             await self._require(self.steps.drain_comfyui, "ComfyUI queues did not drain")
             self._transition(SeatState.COMFYUI_RELEASING, "unload ComfyUI models")
