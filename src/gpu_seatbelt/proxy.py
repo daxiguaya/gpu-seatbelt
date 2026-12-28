@@ -21,7 +21,12 @@ _GENERATION_PATHS = {
     "/v1/completions",
     "/v1/responses",
     "/v1/embeddings",
+    "/v1/audio/speech",
+    "/v1/audio/transcriptions",
+    "/v1/images/generations",
+    "/v1/images/edits",
 }
+_READ_ONLY_PATHS = {"/v1/models", "/v1/status", "/health", "/v1/health"}
 _HOP_BY_HOP = {
     "connection",
     "keep-alive",
@@ -114,6 +119,15 @@ def create_proxy_app(
     async def forward(path: str, request: Request) -> StreamingResponse:
         upstream_path = "/" + path.lstrip("/")
         generation = request.method == "POST" and upstream_path in _GENERATION_PATHS
+        read_only = (
+            request.method in {"GET", "HEAD"}
+            and (
+                upstream_path in _READ_ONLY_PATHS
+                or upstream_path.startswith("/v1/models/")
+            )
+        )
+        if not generation and not read_only:
+            raise HTTPException(status_code=404, detail="Strata proxy route is not allowlisted")
         lease = None
         if generation:
             try:
