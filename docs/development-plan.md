@@ -22,11 +22,11 @@ Current implementation: GET-only endpoint probes, basic queue/cache field summar
 
 - [x] Explicit state machine.
 - [x] OS-managed cross-process lock and single-writer ownership.
-- [ ] In-flight request accounting interface (depends on the API proxy).
+- [x] In-flight request accounting and bounded wait-queue gate (SSE lifetime integration still depends on the API proxy).
 - [x] Bounded waits, cancellation handling, atomic ownership-state journal.
 - [x] Deterministic unit tests for normal and fault transitions.
 
-Current implementation: injectable async coordinator, process lock, durable state file, restart-to-FAULTED behavior for interrupted or malformed state, and deterministic simulated tests.
+Current implementation: injectable async coordinator, process lock, durable state file, restart-to-FAULTED behavior for interrupted or malformed state, and a bounded async request gate with drain/backpressure tests. The actual HTTP/SSE proxy still needs to hold the gate for the full streamed response lifetime.
 
 Exit criteria: all transition logic is testable without a GPU or running Strata/ComfyUI.
 
