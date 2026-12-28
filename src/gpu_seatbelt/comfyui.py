@@ -98,6 +98,12 @@ class ComfyUIAdapter:
             self.transport, method, f"{self.base_url}{path}", body, self.timeout
         )
 
+    async def read_system_stats(self) -> JsonObject:
+        return await self._request("GET", "/system_stats")
+
+    async def cuda_free_mib(self) -> float:
+        return _cuda_free_mib(await self.read_system_stats())
+
     async def queue_idle(self) -> bool:
         return _queue_idle(await self._request("GET", "/queue"))
 
