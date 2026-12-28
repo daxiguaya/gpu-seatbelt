@@ -90,6 +90,10 @@ class HandoffRuntime:
             self.coordinator.persist_stable_state()
             await self.proxy_gate.open()
         except Exception as exc:
+            try:
+                await self.proxy_gate.close_and_drain(timeout=120.0)
+            except Exception:
+                pass
             self.coordinator.mark_faulted(
                 f"startup activation failed: {type(exc).__name__}: {exc}"
             )
