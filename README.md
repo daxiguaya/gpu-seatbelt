@@ -17,7 +17,7 @@ The initial goal is to let Strata retain its loaded model while temporarily yiel
 - Keep Strata loaded; use `/v1/vram` rather than routine unload/load cycles.
 - Prevent new Strata generation requests from entering while ComfyUI owns the GPU.
 - Drain in-flight Strata requests before yielding VRAM.
-- In standalone adapter mode, wait for ComfyUI's queue to become idle before freeing its models. In Guard mode, use the serialized PromptExecutor execution-idle signal because the current queue item remains visible until after the hook returns.
+- In standalone adapter mode, wait for ComfyUI's queue to become idle before freeing its models. In Guard mode, wait for the final PromptQueue.task_done and temporarily pause PromptQueue.get so the worker can process the asynchronous /free flag without starting another job.
 - Treat ComfyUI `/free` as asynchronous; HTTP 200 is not proof that memory has been reclaimed.
 - Verify observed state after every resource transition.
 - Preserve Open WebUI's native ComfyUI workflows and image-return behavior.
