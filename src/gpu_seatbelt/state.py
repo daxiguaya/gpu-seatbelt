@@ -50,8 +50,8 @@ class InvalidTransition(RuntimeError):
 class SeatStateMachine:
     """In-memory state machine; persistence and cross-process locking are separate layers."""
 
-    def __init__(self) -> None:
-        self._state = SeatState.STRATA_ACTIVE
+    def __init__(self, initial_state: SeatState = SeatState.STRATA_ACTIVE) -> None:
+        self._state = initial_state
         self._events: list[StateEvent] = []
         self._lock = threading.RLock()
 
