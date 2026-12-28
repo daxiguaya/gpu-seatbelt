@@ -7,7 +7,7 @@ import json
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 
@@ -113,6 +113,7 @@ class ComfyUIAdapter:
         *,
         minimum_free_increase_mib: float = 64.0,
         timeout: float = 60.0,
+        queue_safe: Callable[[], Awaitable[bool]] | None = None,
     ) -> JsonObject:
         if not self.enabled:
             raise ComfyUIAdapterError(
@@ -120,7 +121,14 @@ class ComfyUIAdapter:
             )
         if minimum_free_increase_mib <= 0:
             raise ValueError("minimum_free_increase_mib must be positive")
-        await self.wait_until_idle(timeout=timeout)
+        if queue_safe is None:
+            await self.wait_until_idle(timeout=timeout)
+        else:
+            await self._wait(
+                queue_safe,
+                timeout=timeout,
+                message="ComfyUI Guard did not confirm execution idle",
+            )
         before = await self._request("GET", "/system_stats")
         baseline_free = _cuda_free_mib(before)
         await self._request(
@@ -128,7 +136,10 @@ class ComfyUIAdapter:
         )
 
         async def released() -> bool:
-            if not await self.queue_idle():
+            if queue_safe is None:
+                if not await self.queue_idle():
+                    return False
+            elif not await queue_safe():
                 return False
             stats = await self._request("GET", "/system_stats")
             return (
