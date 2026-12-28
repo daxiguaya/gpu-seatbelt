@@ -26,7 +26,7 @@ Current implementation: GET-only endpoint probes, basic queue/cache field summar
 - [x] Bounded waits, cancellation handling, atomic ownership-state journal.
 - [x] Deterministic unit tests for normal and fault transitions.
 
-Current implementation: injectable async coordinator, process lock, durable state file, restart-to-FAULTED behavior for interrupted or malformed state, and a bounded async request gate with drain/backpressure tests. The actual HTTP/SSE proxy still needs to hold the gate for the full streamed response lifetime.
+Current implementation: injectable async coordinator, process lock, durable state file, restart-to-FAULTED behavior for interrupted or malformed state, and a bounded async request gate with drain/backpressure tests. The HTTP/SSE proxy now holds a lease for the full streamed response lifetime.
 
 Exit criteria: all transition logic is testable without a GPU or running Strata/ComfyUI.
 
@@ -46,11 +46,14 @@ Exit criteria: repeated yield/restore cycles complete without unloading the Stra
 ## Milestone 4 — ComfyUI adapter and Guard
 
 - [x] Queue inspection.
-- [ ] Guard announces intent before GPU execution/model staging.
+- [x] Guard announces intent by wrapping PromptExecutor.execute_async before GPU execution/model staging.
 - [x] Queue drain and asynchronous `/free` completion polling with CUDA free-memory verification.
-- [ ] Version adapter for the pinned ComfyUI release.
-- [ ] Failure-path tests for execution exceptions and queue races.
+- [x] Version adapter for the pinned ComfyUI v0.49.0 release (source commit 81ede54).
+- [x] Simulated failure-path test restores Strata after a ComfyUI execution exception.
+- [ ] Live queue-race and process-restart tests.
 - [ ] Verify output image retrieval remains valid after `/free`.
+
+Current implementation: `ComfyUIGuard` wraps the v0.49.0 `PromptExecutor.execute_async` hook, serializes executions, and uses a Guard-specific idle signal for model release. Runtime configuration and custom-node bootstrap are committed. Live installation and output-image validation remain pending.
 
 Exit criteria: ComfyUI cannot execute GPU work without a coordinator grant.
 
@@ -63,7 +66,7 @@ Exit criteria: ComfyUI cannot execute GPU work without a coordinator grant.
 - [ ] Verify Open WebUI integration without editing its installed source.
 - [ ] Document direct-access bypass risks.
 
-Current implementation: optional FastAPI/httpx reverse proxy and an async request gate. Simulated tests verify SSE bytes, generation blocking, read-only status passthrough, and lease release. Open WebUI has not yet been pointed at the proxy; actual client disconnect and long-lived SSE behavior still require live validation.
+Current implementation: optional FastAPI/httpx reverse proxy, authenticated gate-control endpoints, remote gate client, and durable proxy startup state. Simulated tests verify SSE bytes, generation blocking, read-only status passthrough, and lease release. Open WebUI has not yet been pointed at the proxy; actual client disconnect and long-lived SSE behavior still require live validation.
 
 Exit criteria: all Strata generation requests from Open WebUI pass through the gate.
 
