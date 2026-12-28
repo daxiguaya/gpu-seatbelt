@@ -156,8 +156,8 @@ class HandoffCoordinator:
             prefix=self.state_path.name + ".", suffix=".tmp", dir=self.state_path.parent
         )
         try:
-            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\\n") as stream:
-                stream.write(payload + "\\n")
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(payload + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, self.state_path)
