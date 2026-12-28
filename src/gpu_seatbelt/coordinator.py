@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from gpu_seatbelt.gate import StrataRequestGate
 from gpu_seatbelt.locking import InterProcessLock
 from gpu_seatbelt.state import SeatState, SeatStateMachine
 
@@ -41,12 +42,16 @@ class HandoffCoordinator:
         self,
         lock: InterProcessLock,
         steps: HandoffSteps,
+        request_gate: StrataRequestGate,
         *,
         lock_timeout: float = 0.0,
+        gate_drain_timeout: float = 120.0,
         state_path: str | Path | None = None,
     ) -> None:
         self.lock = lock
         self.steps = steps
+        self.request_gate = request_gate
+        self.gate_drain_timeout = gate_drain_timeout
         self.lock_timeout = lock_timeout
         self.state_path = Path(state_path) if state_path else lock.path.with_name(
             lock.path.name + ".state.json"
@@ -77,6 +82,9 @@ class HandoffCoordinator:
                 raise
             try:
                 self.machine = SeatStateMachine(self._read_persisted_state())
+                if self.machine.state is not SeatState.STRATA_ACTIVE:
+                    await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
+                    raise HandoffFailed("persisted GPU ownership is faulted; manual recovery required")
                 self._persist_state()
                 await self._handoff(workload)
             finally:
@@ -85,6 +93,7 @@ class HandoffCoordinator:
     async def _handoff(self, workload: AsyncStep) -> None:
         try:
             self._transition(SeatState.STRATA_DRAINING, "block new work and drain Strata")
+            await self.request_gate.close_and_drain(timeout=self.gate_drain_timeout)
             await self._require(self.steps.drain_strata, "Strata did not drain")
             self._transition(SeatState.STRATA_YIELDING, "release Strata expert cache")
             await self._require(self.steps.yield_strata, "Strata yield was not verified")
@@ -109,6 +118,7 @@ class HandoffCoordinator:
             self._transition(
                 SeatState.STRATA_ACTIVE, "verified Strata GPU ownership restored", verified=True
             )
+            await self.request_gate.open()
         except asyncio.CancelledError:
             if self.machine.state is not SeatState.FAULTED:
                 self.machine.fault("handoff cancelled; GPU ownership is uncertain")
