@@ -171,3 +171,68 @@ def test_split_session_holds_locks_until_explicit_end(tmp_path) -> None:
         "drain_strata", "yield_strata", "verify_comfyui",
         "drain_comfyui", "release_comfyui", "restore_strata", "verify_strata",
     ]
+
+def test_start_journal_failure_still_releases_both_locks(tmp_path, monkeypatch) -> None:
+    gate = StrataRequestGate()
+    coordinator = HandoffCoordinator(
+        InterProcessLock(tmp_path / "gpu.lock"),
+        HandoffSteps(
+            drain_strata=make_step(),
+            yield_strata=make_step(),
+            verify_comfyui_ready=make_step(),
+            drain_comfyui=make_step(),
+            release_comfyui=make_step(),
+            restore_strata=make_step(),
+            verify_strata_ready=make_step(),
+        ),
+        gate,
+    )
+
+    def fail_persist() -> None:
+        raise OSError("simulated state journal disk failure")
+
+    monkeypatch.setattr(coordinator, "_persist_state", fail_persist)
+
+    async def run() -> None:
+        with pytest.raises(OSError, match="journal disk failure"):
+            await coordinator.begin_comfyui_session()
+        assert coordinator._async_lock.locked() is False
+        assert coordinator._process_lock_acquired is False
+        assert coordinator.lock._file is None
+        assert gate.accepting is False
+
+    asyncio.run(run())
+
+
+def test_abort_journal_failure_still_releases_both_locks(tmp_path, monkeypatch) -> None:
+    gate = StrataRequestGate()
+    coordinator = HandoffCoordinator(
+        InterProcessLock(tmp_path / "gpu.lock"),
+        HandoffSteps(
+            drain_strata=make_step(),
+            yield_strata=make_step(),
+            verify_comfyui_ready=make_step(),
+            drain_comfyui=make_step(),
+            release_comfyui=make_step(),
+            restore_strata=make_step(),
+            verify_strata_ready=make_step(),
+        ),
+        gate,
+    )
+
+    async def run() -> None:
+        await coordinator.begin_comfyui_session()
+
+        def fail_persist() -> None:
+            raise OSError("simulated state journal disk failure")
+
+        monkeypatch.setattr(coordinator, "_persist_state", fail_persist)
+        with pytest.raises(OSError, match="journal disk failure"):
+            await coordinator.abort_comfyui_session("simulated executor failure")
+        assert coordinator._async_lock.locked() is False
+        assert coordinator._process_lock_acquired is False
+        assert coordinator.lock._file is None
+        assert gate.accepting is False
+
+    asyncio.run(run())
+
