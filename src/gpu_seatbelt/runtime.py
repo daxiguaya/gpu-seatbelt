@@ -89,13 +89,14 @@ class HandoffRuntime:
             await self.strata.capture_baseline()
             self.coordinator.persist_stable_state()
             await self.proxy_gate.open()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
+            close_failure = ""
             try:
                 await self.proxy_gate.close_and_drain(timeout=120.0)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as close_exc:
+                close_failure = f"; proxy gate closure also failed: {close_exc}"
             self.coordinator.mark_faulted(
-                f"startup activation failed: {type(exc).__name__}: {exc}"
+                f"startup activation failed: {type(exc).__name__}: {exc}{close_failure}"
             )
             raise
 
