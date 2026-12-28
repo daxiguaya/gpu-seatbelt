@@ -27,7 +27,7 @@ def test_proxy_preserves_sse_and_releases_gate_after_stream() -> None:
         return httpx.Response(
             200,
             headers={"content-type": "text/event-stream", "x-upstream": "strata"},
-            content=b"data: first\n\ndata: [DONE]\n\n",
+            stream=BytesStream(b"data: first\n\ndata: [DONE]\n\n"),
         )
 
     upstream_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
