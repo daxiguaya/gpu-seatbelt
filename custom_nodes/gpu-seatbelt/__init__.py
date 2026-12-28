@@ -7,6 +7,7 @@ install the Guard; silently running unguarded would defeat GPU ownership safety.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from pathlib import Path
@@ -26,7 +27,8 @@ if _config_path.is_file():
     from gpu_seatbelt.runtime import install_from_config
 
     _runtime = install_from_config(_config_path, execution.PromptExecutor)
-    logger.warning("GPU Seatbelt Guard installed for ComfyUI PromptExecutor")
+    asyncio.run(_runtime.activate())
+    logger.warning("GPU Seatbelt Guard installed and proxy admission activated")
 else:
     logger.warning(
         "GPU Seatbelt Guard not installed; config file not found: %s",
