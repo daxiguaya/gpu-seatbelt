@@ -39,11 +39,15 @@ class HandoffCoordinator:
         steps: HandoffSteps,
         *,
         lock_timeout: float = 0.0,
+        state_path: str | Path | None = None,
     ) -> None:
         self.lock = lock
         self.steps = steps
         self.lock_timeout = lock_timeout
-        self.machine = SeatStateMachine()
+        self.state_path = Path(state_path) if state_path else lock.path.with_name(
+            lock.path.name + ".state.json"
+        )
+        self.machine = SeatStateMachine(self._read_persisted_state())
         self._async_lock = asyncio.Lock()
 
     async def run_comfyui_window(self, workload: AsyncStep) -> None:
@@ -68,43 +72,87 @@ class HandoffCoordinator:
                     self.lock.release()
                 raise
             try:
+                self.machine = SeatStateMachine(self._read_persisted_state())
+                self._persist_state()
                 await self._handoff(workload)
             finally:
                 self.lock.release()
 
     async def _handoff(self, workload: AsyncStep) -> None:
         try:
-            self.machine.transition(SeatState.STRATA_DRAINING, "block new work and drain Strata")
+            self._transition(SeatState.STRATA_DRAINING, "block new work and drain Strata")
             await self._require(self.steps.drain_strata, "Strata did not drain")
-            self.machine.transition(SeatState.STRATA_YIELDING, "release Strata expert cache")
+            self._transition(SeatState.STRATA_YIELDING, "release Strata expert cache")
             await self._require(self.steps.yield_strata, "Strata yield was not verified")
             await self._require(
                 self.steps.verify_comfyui_ready, "ComfyUI GPU readiness was not verified"
             )
-            self.machine.transition(
+            self._transition(
                 SeatState.COMFYUI_ACTIVE, "verified GPU handoff to ComfyUI", verified=True
             )
             await self._require(workload, "ComfyUI workload failed")
-            self.machine.transition(SeatState.COMFYUI_DRAINING, "stop accepting ComfyUI work")
+            self._transition(SeatState.COMFYUI_DRAINING, "stop accepting ComfyUI work")
             await self._require(self.steps.drain_comfyui, "ComfyUI queues did not drain")
-            self.machine.transition(SeatState.COMFYUI_RELEASING, "unload ComfyUI models")
+            self._transition(SeatState.COMFYUI_RELEASING, "unload ComfyUI models")
             await self._require(self.steps.release_comfyui, "ComfyUI release was not verified")
-            self.machine.transition(
+            self._transition(
                 SeatState.STRATA_RESTORING, "restore Strata expert cache", verified=True
             )
             await self._require(self.steps.restore_strata, "Strata restore request failed")
             await self._require(
                 self.steps.verify_strata_ready, "Strata readiness was not verified"
             )
-            self.machine.transition(
+            self._transition(
                 SeatState.STRATA_ACTIVE, "verified Strata GPU ownership restored", verified=True
             )
         except BaseException as exc:
             if self.machine.state is not SeatState.FAULTED:
                 self.machine.fault(f"handoff aborted: {type(exc).__name__}: {exc}")
+                self._persist_state()
             raise HandoffFailed(f"GPU handoff faulted in {self.machine.state.value}") from exc
 
     @staticmethod
     async def _require(step: AsyncStep, message: str) -> None:
         if not await step():
             raise HandoffFailed(message)
+
+    def _transition(self, target: SeatState, reason: str, *, verified: bool = False) -> None:
+        self.machine.transition(target, reason, verified=verified)
+        self._persist_state()
+
+    def _read_persisted_state(self) -> SeatState:
+        if not self.state_path.exists():
+            return SeatState.STRATA_ACTIVE
+        try:
+            payload = json.loads(self.state_path.read_text(encoding="utf-8"))
+            if payload.get("version") != 1:
+                raise ValueError("unsupported state file version")
+            state = SeatState(payload["state"])
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            return SeatState.FAULTED
+        # A prior process that stopped outside the stable state is not proof
+        # that either engine currently owns the GPU safely.
+        return state if state is SeatState.STRATA_ACTIVE else SeatState.FAULTED
+
+    def _persist_state(self) -> None:
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(
+            {"version": 1, "state": self.machine.state.value},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=self.state_path.name + ".", suffix=".tmp", dir=self.state_path.parent
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\\n") as stream:
+                stream.write(payload + "\\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.state_path)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
