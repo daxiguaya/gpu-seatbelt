@@ -1,41 +1,88 @@
-"""Command-line entry point.
-
-The first milestone is read-only diagnostics. Until those probes are implemented,
-the CLI intentionally performs no network calls and no resource-changing actions.
-"""
+"""Command-line entry point for safe, read-only diagnostics."""
 
 from __future__ import annotations
 
 import argparse
+import json
+import sys
+from typing import Sequence
+
+from gpu_seatbelt.probes import (
+    probe_comfyui,
+    probe_strata,
+    summarize_comfyui,
+    summarize_strata,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gpu-seatbelt",
-        description="Coordinate shared-GPU workloads safely.",
+        description="Read-only diagnostics for shared-GPU workloads.",
     )
-    parser.add_argument(
-        "--version",
-        action="version",
-        version="gpu-seatbelt 0.1.0",
-    )
-    parser.add_argument(
-        "command",
-        nargs="?",
-        choices=("status",),
-        help="status: read-only diagnostics (implementation pending)",
-    )
+    parser.add_argument("--version", action="version", version="gpu-seatbelt 0.1.0")
+    subparsers = parser.add_subparsers(dest="command")
+    status = subparsers.add_parser("status", help="probe Strata and ComfyUI (GET only)")
+    status.add_argument("--strata-url", default="http://127.0.0.1:8095")
+    status.add_argument("--comfyui-url", default="http://127.0.0.1:8188")
+    status.add_argument("--timeout", type=float, default=3.0)
+    status.add_argument("--json", action="store_true", help="print machine-readable JSON")
     return parser
 
 
-def main() -> int:
+def run_status(
+    strata_url: str,
+    comfyui_url: str,
+    timeout: float,
+    as_json: bool = False,
+) -> int:
+    if timeout <= 0:
+        raise ValueError("timeout must be greater than zero")
+
+    strata = probe_strata(strata_url, timeout)
+    comfyui = probe_comfyui(comfyui_url, timeout)
+    report = {
+        "mode": "read-only",
+        "strata": {"probe": strata.to_dict(), "summary": summarize_strata(strata)},
+        "comfyui": {"probe": comfyui.to_dict(), "summary": summarize_comfyui(comfyui)},
+    }
+
+    if as_json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        for name, result, summary in (
+            ("Strata", strata, report["strata"]["summary"]),
+            ("ComfyUI", comfyui, report["comfyui"]["summary"]),
+        ):
+            state = "OK" if result.ok else "UNAVAILABLE"
+            print(f"{name}: {state} ({result.elapsed_ms:.1f} ms)")
+            if result.error:
+                print(f"  Error: {result.error}")
+            elif name == "Strata":
+                for key, value in summary["observed_fields"].items():
+                    print(f"  {key}: {value}")
+                if not summary["observed_fields"]:
+                    print("  No recognized status fields; use --json to inspect the response.")
+            else:
+                print(f"  Running jobs: {summary['running_count']}")
+                print(f"  Pending jobs: {summary['pending_count']}")
+                print(f"  Queue idle: {summary['queue_idle']}")
+        print("Mode: READ-ONLY (GET requests only; no VRAM or queue changes)")
+
+    return 0 if strata.ok and comfyui.ok else 2
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "status":
-        parser.error("status diagnostics are not implemented yet; this command is read-only by design")
+        try:
+            return run_status(args.strata_url, args.comfyui_url, args.timeout, args.json)
+        except ValueError as exc:
+            parser.error(str(exc))
     parser.print_help()
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
