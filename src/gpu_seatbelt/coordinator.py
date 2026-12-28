@@ -111,9 +111,11 @@ class HandoffCoordinator:
             )
             try:
                 await workload()
-            except BaseException as exc:
-                # The ComfyUI executor has unwound its own finally block.
-                # Still free its models and restore Strata before propagating.
+            except asyncio.CancelledError as exc:
+                # The executor has unwound its finally block; complete GPU cleanup.
+                workload_error = exc
+            except Exception as exc:
+                # Still free models and restore Strata before propagating.
                 workload_error = exc
             self._transition(SeatState.COMFYUI_DRAINING, "stop accepting ComfyUI work")
             await self._require(self.steps.drain_comfyui, "ComfyUI queues did not drain")
