@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffFailed, HandoffSteps
+from gpu_seatbelt.gate import StrataRequestGate
 from gpu_seatbelt.locking import InterProcessLock
 from gpu_seatbelt.state import SeatState
 
@@ -37,7 +38,7 @@ def test_handoff_runs_in_verified_order(tmp_path) -> None:
         calls.append("workload")
         return True
 
-    coordinator = HandoffCoordinator(InterProcessLock(tmp_path / "gpu.lock"), steps)
+    coordinator = HandoffCoordinator(InterProcessLock(tmp_path / "gpu.lock"), steps, StrataRequestGate())
     asyncio.run(coordinator.run_comfyui_window(workload))
     assert calls == [
         "drain_strata", "yield_strata", "verify_comfyui", "workload",
@@ -72,7 +73,7 @@ def test_fault_is_persisted_and_blocks_new_coordinator(tmp_path) -> None:
         restore_strata=make_step(),
         verify_strata_ready=make_step(),
     )
-    first = HandoffCoordinator(InterProcessLock(lock_path), steps)
+    first = HandoffCoordinator(InterProcessLock(lock_path), steps, StrataRequestGate())
     with pytest.raises(HandoffFailed):
         asyncio.run(first.run_comfyui_window(make_step()))
     assert first.state_path.exists()
