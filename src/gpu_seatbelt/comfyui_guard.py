@@ -72,9 +72,9 @@ class ComfyUIGuard:
         original_get = getattr(queue_class, "get", None)
         original_task_done = getattr(queue_class, "task_done", None)
         if not callable(original_execute):
-            raise RuntimeError("ComfyUI PromptExecutor.execute_async was not found")
+            raise TypeError("ComfyUI PromptExecutor.execute_async was not found")
         if not callable(original_get) or not callable(original_task_done):
-            raise RuntimeError("ComfyUI PromptQueue get/task_done hooks were not found")
+            raise TypeError("ComfyUI PromptQueue get/task_done hooks were not found")
 
         guard = self
 
@@ -89,7 +89,7 @@ class ComfyUIGuard:
                     f"PromptExecutor cancelled: {type(exc).__name__}: {exc}"
                 )
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 guard._releasing = True
                 try:
                     await coordinator.abort_comfyui_session(
