@@ -54,7 +54,19 @@ class HandoffCoordinator:
         its external postcondition has been independently verified.
         """
         async with self._async_lock:
-            await asyncio.to_thread(self.lock.acquire, self.lock_timeout)
+            acquire_task = asyncio.create_task(
+                asyncio.to_thread(self.lock.acquire, self.lock_timeout)
+            )
+            try:
+                await asyncio.shield(acquire_task)
+            except asyncio.CancelledError:
+                try:
+                    await acquire_task
+                except TimeoutError:
+                    pass
+                else:
+                    self.lock.release()
+                raise
             try:
                 await self._handoff(workload)
             finally:
