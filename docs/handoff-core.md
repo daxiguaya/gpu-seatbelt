@@ -13,7 +13,7 @@ The coordinator and runtime adapters are implemented as an integration prototype
   after its external postcondition has been independently verified.
 - The state machine records the sequence and rejects unverified GPU ownership
   boundaries.
-- Any exception, failed check, or cancellation faults the state machine. The
+- Any failed handoff step or cancellation during ownership transition faults the state machine. A ComfyUI workload exception is propagated only after verified model release and Strata restoration; an executor-level exception that prevents queue completion faults the session and keeps admission closed. The
   process lock is released in all normal exception/cancellation paths.
 
 ## Required runtime adapter behavior
