@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import time
 from pathlib import Path
@@ -40,8 +41,8 @@ class InterProcessLock:
                 self._try_lock(handle)
                 self._file = handle
                 return
-            except (BlockingIOError, OSError) as exc:
-                if isinstance(exc, OSError) and exc.errno not in (None, 11, 13, 36,  errno_access()):
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                     handle.close()
                     raise
                 if deadline is not None and time.monotonic() >= deadline:
@@ -91,9 +92,3 @@ class InterProcessLock:
     ) -> None:
         self.release()
 
-
-def errno_access() -> int:
-    """Return EACCES without importing platform-specific constants at module load."""
-    import errno
-
-    return errno.EACCES
