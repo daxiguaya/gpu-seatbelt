@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from gpu_seatbelt.strata import StrataAdapterError, StrataElasticAdapter
+
+
+def test_mutations_are_disabled_by_default() -> None:
+    adapter = StrataElasticAdapter(transport=lambda *args: {})
+    with pytest.raises(StrataAdapterError, match="disabled"):
+        asyncio.run(adapter.yield_expert_cache(
+            reserve_mib=8000, min_reduction_mib=100, min_free_vram_mib=1000
+        ))
+
+
+def test_yield_requires_observed_cache_reduction_and_free_vram() -> None:
+    states = [
+        {"expert_cache_mib": 7000, "expert_cache_full_mib": 8000,
+         "in_flight": 0, "vram_free_mib": 500},
+        {"expert_cache_mib": 2000, "expert_cache_full_mib": 8000,
+         "in_flight": 0, "vram_free_mib": 5000},
+    ]
+    calls = []
+
+    def transport(method, url, body, timeout):
+        calls.append((method, url, body))
+        if method == "POST":
+            return {"ok": True}
+        return states.pop(0)
+
+    adapter = StrataElasticAdapter(
+        enabled=True, poll_interval=0.001, transport=transport
+    )
+    async def run():
+        await adapter.capture_baseline()
+        return await adapter.yield_expert_cache(
+            reserve_mib=8000, min_reduction_mib=1000, min_free_vram_mib=4000,
+            timeout=1,
+        )
+
+    result = asyncio.run(run())
+    assert result["expert_cache_mib"] == 2000
+    assert ("POST", "http://127.0.0.1:8095/v1/vram", {"reserve_mib": 8000}) in calls
+
+
+def test_restore_uses_null_reserve_and_verifies_cache() -> None:
+    states = [
+        {"expert_cache_mib": 7000, "expert_cache_full_mib": 8000,
+         "in_flight": 0, "vram_free_mib": 500},
+        {"expert_cache_mib": 6500, "expert_cache_full_mib": 8000,
+         "in_flight": 0, "vram_free_mib": 800},
+    ]
+    calls = []
+
+    def transport(method, url, body, timeout):
+        calls.append((method, body))
+        if method == "POST":
+            return {"ok": True}
+        return states.pop(0)
+
+    adapter = StrataElasticAdapter(
+        enabled=True, poll_interval=0.001, transport=transport
+    )
+    async def run():
+        await adapter.capture_baseline()
+        return await adapter.restore_expert_cache(timeout=1)
+
+    result = asyncio.run(run())
+    assert result["expert_cache_mib"] == 6500
+    assert ("POST", {"reserve_mib": None}) in calls
