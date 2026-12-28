@@ -107,7 +107,7 @@ def _write_fault_state(config: RuntimeConfig, reason: str) -> None:
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump({"version": 1, "state": "faulted", "reason": reason}, stream)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
