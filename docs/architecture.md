@@ -56,9 +56,9 @@ An HTTP 200 response is not sufficient evidence of a completed resize. Handle 40
 
 ### ComfyUI Guard and adapter
 
-The Guard announces a job before it can begin GPU model loading or execution. It must not allow the workflow to proceed until the coordinator grants ComfyUI ownership.
+The Guard wraps the pinned `PromptExecutor.execute_async` method. It must not call the original method until the coordinator grants ComfyUI ownership.
 
-The adapter observes `/queue` and uses ComfyUI's `/free` endpoint only after the queue has no running or pending jobs.
+In standalone mode the adapter observes `/queue` and waits for an empty queue. In Guard mode the PromptExecutor hook serializes workflow execution; after the original `execute_async` returns, the Guard's execution-idle signal is used because the current queue item remains visible until the worker calls `q.task_done`.
 
 Important: ComfyUI `/free` is asynchronous. A successful HTTP response means the request was accepted, not that models have finished unloading or GPU memory has been reclaimed. The adapter must poll observable state and use a timeout. A new job must not race with the release operation.
 
@@ -83,7 +83,7 @@ Only the coordinator may change ownership state. State transitions must be journ
 
 ### Strata to ComfyUI
 
-1. Guard announces ComfyUI intent to the coordinator.
+1. Guard intercepts `PromptExecutor.execute_async` and announces ComfyUI intent to the coordinator.
 2. Coordinator closes the Strata generation gate.
 3. Wait for the Strata proxy's in-flight count to reach zero.
 4. Request Expert Cache yield from Strata.
@@ -92,11 +92,11 @@ Only the coordinator may change ownership state. State transitions must be journ
 
 ### ComfyUI to Strata
 
-1. Guard reports the job finished; the coordinator checks that the ComfyUI queue is empty.
+1. The original `execute_async` returns; the Guard confirms no guarded execution is active while still holding its serialization lock.
 2. Prevent new ComfyUI jobs from entering the execution phase.
 3. Request `/free`.
 4. Poll until ComfyUI release is observed; do not treat HTTP 200 as completion.
-5. When a Strata request is waiting, restore the Expert Cache.
+5. Restore the Expert Cache before reopening the Strata generation gate.
 6. Verify the restored cache.
 7. Open the Strata gate and forward waiting requests.
 
