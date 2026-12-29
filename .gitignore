@@ -22,3 +22,6 @@ venv/
 .state/
 .DS_Store
 Thumbs.db
+
+# Local runtime configuration may contain the proxy control secret.
+/config.json
