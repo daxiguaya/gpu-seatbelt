@@ -124,9 +124,6 @@ class StrataElasticAdapter:
         cache_values = _values_for_key(status, "expert_cache_mib")
         full_values = _values_for_key(status, "expert_cache_full_mib")
         if not cache_values or not full_values:
-            # Strata only publishes the VRAM measurements in /v1/status after
-            # the first successful POST /v1/vram. Prime them by restoring the
-            # engine's configured startup reserve while the model is idle.
             if _number(status, "in_flight") != 0:
                 raise StrataAdapterError(
                     "cannot initialize Strata VRAM baseline while requests are active"
@@ -148,6 +145,43 @@ class StrataElasticAdapter:
             raise StrataAdapterError("Strata returned invalid Expert Cache baseline values")
         self._baseline_cache_mib = cache
         return cache
+
+    async def recover_expert_cache(
+        self, *, minimum_restore_ratio: float = 0.9, timeout: float = 60.0
+    ) -> JsonObject:
+        """Restore cache from a faulted state using the engine's full configured capacity."""
+        self._require_enabled()
+        if not 0 < minimum_restore_ratio <= 1:
+            raise ValueError("minimum_restore_ratio must be in (0, 1]")
+        before = await self.read_status()
+        if (
+            _values_for_key(before, "loaded") != [True]
+            or _values_for_key(before, "elastic") != [True]
+            or _number(before, "in_flight") != 0
+        ):
+            raise StrataAdapterError(
+                "recovery requires a loaded Elastic Strata engine with no in-flight requests"
+            )
+        full = _number(before, "expert_cache_full_mib")
+        current = _number(before, "expert_cache_mib")
+        if full <= 0 or current <= 0 or current > full:
+            raise StrataAdapterError("Strata returned invalid Expert Cache capacity values")
+        response = await self._request("POST", "/v1/vram", {"reserve_mib": None})
+        if response.get("status") not in (None, "ok"):
+            raise StrataAdapterError("Strata rejected the Expert Cache recovery request")
+        restored = await self._wait_for(
+            lambda status: (
+                _values_for_key(status, "loaded") == [True]
+                and _values_for_key(status, "elastic") == [True]
+                and _number(status, "in_flight") == 0
+                and _number(status, "expert_cache_full_mib") >= full * 0.99
+                and _number(status, "expert_cache_mib") >= full * minimum_restore_ratio
+            ),
+            timeout,
+            "fault recovery could not verify the restored Strata Expert Cache",
+        )
+        self._baseline_cache_mib = full
+        return restored
 
     async def yield_expert_cache(
         self,

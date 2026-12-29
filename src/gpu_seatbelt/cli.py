@@ -1,12 +1,14 @@
-"""Command-line entry point for safe, read-only diagnostics."""
+"""Command-line entry point for safe diagnostics and explicit recovery."""
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from gpu_seatbelt.probes import (
     probe_comfyui,
@@ -28,6 +30,10 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--comfyui-url", default="http://127.0.0.1:8188")
     status.add_argument("--timeout", type=float, default=3.0)
     status.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    recover = subparsers.add_parser(
+        "recover", help="restore Strata ownership from a verified FAULTED state"
+    )
+    recover.add_argument("--config", required=True, help="GPU Seatbelt runtime config JSON")
     proxy = subparsers.add_parser("proxy", help="run the loopback Strata API proxy")
     proxy.add_argument("--strata-url", default="http://127.0.0.1:8095")
     proxy.add_argument("--port", type=int, default=8096)
@@ -91,6 +97,37 @@ def run_status(
     return 0 if strata.ok and comfyui.ok else 2
 
 
+def run_recovery(config_path: str) -> int:
+    from gpu_seatbelt.locking import InterProcessLock
+    from gpu_seatbelt.recovery import recover_faulted_to_strata
+    from gpu_seatbelt.remote_gate import ProxyGateClient
+    from gpu_seatbelt.runtime import load_runtime_config
+    from gpu_seatbelt.strata import StrataElasticAdapter
+
+    config = load_runtime_config(config_path)
+    state_path = config.state_path or config.lock_path.with_name(
+        config.lock_path.name + ".state.json"
+    )
+    strata = StrataElasticAdapter(config.strata_url, enabled=True)
+    proxy_gate = ProxyGateClient(
+        config.proxy_control_url, token=config.proxy_control_token
+    )
+    result = asyncio.run(
+        recover_faulted_to_strata(
+            lock=InterProcessLock(config.lock_path),
+            state_path=state_path,
+            strata=strata,
+            comfyui_url=config.comfyui_url,
+            proxy_gate=proxy_gate,
+            minimum_restore_ratio=config.cache_restore_ratio,
+            timeout=config.operation_timeout,
+            gate_drain_timeout=config.gate_drain_timeout,
+        )
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -99,6 +136,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_status(args.strata_url, args.comfyui_url, args.timeout, args.json)
         except ValueError as exc:
             parser.error(str(exc))
+    if args.command == "recover":
+        try:
+            return run_recovery(args.config)
+        except Exception as exc:
+            print(f"GPU Seatbelt recovery refused/failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
     if args.command == "proxy":
         token = os.environ.get(args.token_env)
         if not token:
