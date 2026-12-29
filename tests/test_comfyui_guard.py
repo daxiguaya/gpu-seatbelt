@@ -70,6 +70,25 @@ class FakeExecutor:
         return value.upper()
 
 
+class PromptRun:
+    def __init__(self, prompt_id, client_id):
+        self.prompt_id = prompt_id
+        self.client_id = client_id
+        self.blocked = False
+        self.interrupted = False
+        self.last_node_id = None
+        self.pending_async_nodes = {}
+        self.status_messages = []
+        self.success = True
+        self.history_result = {}
+
+
+class HandoffFailingCoordinator(FakeCoordinator):
+    async def begin_comfyui_session(self) -> None:
+        self.begin_calls += 1
+        raise RuntimeError("ComfyUI GPU readiness was not verified")
+
+
 def install_guard(executor_class, queue_class, coordinator):
     guard = ComfyUIGuard()
     assert guard.install(executor_class, queue_class, coordinator) is True
@@ -236,5 +255,91 @@ def test_guard_and_coordinator_keep_queue_paused_until_strata_restored(tmp_path)
         assert coordinator.machine.state is SeatState.STRATA_ACTIVE
         assert gate.accepting is True
         assert queue.get(timeout=0) == (("next", 10), 10)
+
+    asyncio.run(scenario())
+
+
+def test_handoff_failure_returns_failed_prompt_run_and_keeps_queue_paused() -> None:
+    class Executor:
+        async def execute_async(
+            self, prompt, prompt_id, extra_data=None, execute_outputs=None
+        ):
+            raise AssertionError("the workflow graph must not execute after handoff failure")
+
+        def add_message(self, run, event, data, broadcast):
+            run.status_messages.append((event, data))
+
+    class Queue(FakeQueue):
+        pass
+
+    async def scenario() -> None:
+        coordinator = HandoffFailingCoordinator()
+        guard = install_guard(Executor, Queue, coordinator)
+        executor = Executor()
+        queue = Queue()
+        queue.currently_running[41] = ("prompt", 41)
+        queue.pending.append(("next", 42))
+
+        run = await executor.execute_async(
+            {"1": {}}, "prompt-41", {"client_id": "client-1"}, []
+        )
+        assert run.success is False
+        assert run.prompt_id == "prompt-41"
+        assert run.client_id == "client-1"
+        assert run.history_result == {}
+        assert run.status_messages[0][0] == "execution_error"
+        assert run.status_messages[0][1]["exception_message"].find(
+            "GPU Seatbelt handoff failed"
+        ) >= 0
+        assert coordinator.begin_calls == 1
+        assert coordinator.abort_calls == 0
+        assert guard._active_workflows == 0
+        assert guard._releasing is True
+        assert await guard.execution_idle() is True
+
+        # A ComfyUI worker can now complete the failed queue item normally.
+        queue.task_done(41, run.history_result, status={"status_str": "error"})
+        assert 41 not in queue.currently_running
+        assert queue.get(timeout=0) is None
+
+        # Later submissions are failed closed without retrying the unsafe handoff.
+        second = await executor.execute_async(
+            {"1": {}}, "prompt-42", {"client_id": "client-1"}, []
+        )
+        assert second.success is False
+        assert coordinator.begin_calls == 1
+        assert queue.get(timeout=0) is None
+
+    asyncio.run(scenario())
+
+
+def test_concurrent_handoff_failures_are_latched_once() -> None:
+    class Executor:
+        async def execute_async(
+            self, prompt, prompt_id, extra_data=None, execute_outputs=None
+        ):
+            raise AssertionError("the workflow graph must not execute")
+
+        def add_message(self, run, event, data, broadcast):
+            run.status_messages.append((event, data))
+
+    class Queue(FakeQueue):
+        pass
+
+    async def scenario() -> None:
+        coordinator = HandoffFailingCoordinator()
+        guard = install_guard(Executor, Queue, coordinator)
+        executor = Executor()
+        results = await asyncio.gather(
+            executor.execute_async({}, "one", {}, []),
+            executor.execute_async({}, "two", {}, []),
+            executor.execute_async({}, "three", {}, []),
+        )
+        assert len(results) == 3
+        assert all(run.success is False for run in results)
+        assert coordinator.begin_calls == 1
+        assert coordinator.abort_calls == 0
+        assert guard._releasing is True
+        assert guard._active_workflows == 0
 
     asyncio.run(scenario())

@@ -75,10 +75,18 @@ def _cuda_free_mib(payload: JsonObject) -> float:
         if device_type not in {"cuda", "gpu"}:
             continue
         free = device.get("torch_vram_free")
-        if not isinstance(free, (int, float)) or isinstance(free, bool):
+        if (
+            not isinstance(free, (int, float))
+            or isinstance(free, bool)
+            or float(free) <= 0
+        ):
             free = device.get("vram_free")
-        if not isinstance(free, (int, float)) or isinstance(free, bool):
-            raise ComfyUIAdapterError("CUDA device has no numeric VRAM-free field")
+        if (
+            not isinstance(free, (int, float))
+            or isinstance(free, bool)
+            or float(free) < 0
+        ):
+            raise ComfyUIAdapterError("CUDA device has no valid numeric VRAM-free field")
         values.append(float(free) / _MIB)
     if not values:
         raise ComfyUIAdapterError("No CUDA VRAM-free metric was found")

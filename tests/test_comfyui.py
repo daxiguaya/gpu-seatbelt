@@ -61,6 +61,18 @@ def test_memory_metric_requires_cuda_device() -> None:
     with pytest.raises(ComfyUIAdapterError, match="No CUDA"):
         _cuda_free_mib({"devices": [{"type": "cpu", "vram_free": 123}]})
 
+def test_zero_torch_vram_metric_falls_back_to_comfyui_vram_free() -> None:
+    payload = {
+        "devices": [
+            {
+                "type": "cuda",
+                "torch_vram_free": 0,
+                "vram_free": 15 * 1024 * _MIB,
+            }
+        ]
+    }
+    assert _cuda_free_mib(payload) == 15 * 1024
+
 
 def test_guard_queue_safe_callback_replaces_empty_queue_check() -> None:
     stats = [

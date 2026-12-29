@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import inspect
+from types import SimpleNamespace
 from typing import Any
 
 from gpu_seatbelt.coordinator import HandoffCoordinator
@@ -26,6 +28,7 @@ class ComfyUIGuard:
         self._queue_instance: Any | None = None
         self._release_task: asyncio.Task[None] | None = None
         self._session_start_lock = asyncio.Lock()
+        self._handoff_error: str | None = None
 
     async def execution_idle(self) -> bool:
         return self._active_workflows == 0 and self._releasing
@@ -34,10 +37,97 @@ class ComfyUIGuard:
         async with self._session_start_lock:
             if self._session_active:
                 return
+            if self._handoff_error is not None:
+                raise RuntimeError(self._handoff_error)
             if self._releasing:
                 raise RuntimeError("ComfyUI queue is paused for GPU release")
-            await coordinator.begin_comfyui_session()
+            try:
+                await coordinator.begin_comfyui_session()
+            except asyncio.CancelledError:
+                self._releasing = True
+                raise
+            except Exception as exc:
+                self._handoff_error = (
+                    f"GPU Seatbelt handoff failed: {type(exc).__name__}: {exc}"
+                )
+                self._releasing = True
+                raise RuntimeError(self._handoff_error) from exc
             self._session_active = True
+
+    @staticmethod
+    def _failed_prompt_run(
+        executor: Any,
+        original_execute: Any,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        error: Exception,
+    ) -> Any:
+        """Return a normal ComfyUI PromptRun marked failed without executing its graph."""
+        try:
+            bound = inspect.signature(original_execute).bind_partial(
+                executor, *args, **kwargs
+            )
+            prompt_id = bound.arguments.get("prompt_id")
+            extra_data = bound.arguments.get("extra_data")
+        except (TypeError, ValueError):
+            prompt_id = None
+            extra_data = None
+
+        client_id = (
+            extra_data.get("client_id")
+            if isinstance(extra_data, dict)
+            else None
+        )
+        prompt_run_type = getattr(original_execute, "__globals__", {}).get("PromptRun")
+        try:
+            if callable(prompt_run_type):
+                run = prompt_run_type(prompt_id, client_id)
+            else:
+                raise TypeError("ComfyUI PromptRun type is unavailable")
+        except Exception:
+            logger.exception("GPU Seatbelt could not construct ComfyUI PromptRun")
+            run = SimpleNamespace(
+                prompt_id=prompt_id,
+                client_id=client_id,
+                blocked=False,
+                interrupted=False,
+                last_node_id=None,
+                pending_async_nodes={},
+                status_messages=[],
+                success=False,
+                history_result={},
+            )
+
+        run.success = False
+        data = {
+            "prompt_id": prompt_id,
+            "node_id": None,
+            "node_type": None,
+            "executed": [],
+            "exception_message": str(error),
+            "exception_type": type(error).__name__,
+            "traceback": [],
+            "current_inputs": {},
+            "current_outputs": [],
+        }
+        add_message = getattr(executor, "add_message", None)
+        if callable(add_message):
+            try:
+                add_message(run, "execution_error", data, broadcast=False)
+            except Exception:
+                logger.exception("GPU Seatbelt could not emit ComfyUI execution_error")
+                messages = getattr(run, "status_messages", None)
+                if not isinstance(messages, list):
+                    messages = []
+                    run.status_messages = messages
+                messages.append(("execution_error", data))
+        else:
+            messages = getattr(run, "status_messages", None)
+            if not isinstance(messages, list):
+                messages = []
+                run.status_messages = messages
+            messages.append(("execution_error", data))
+        return run
 
     async def _finish_session(self, coordinator: HandoffCoordinator) -> None:
         try:
@@ -79,7 +169,25 @@ class ComfyUIGuard:
         guard = self
 
         async def guarded_execute_async(executor: Any, *args: Any, **kwargs: Any) -> Any:
-            await guard._ensure_session(coordinator)
+            try:
+                await guard._ensure_session(coordinator)
+            except asyncio.CancelledError:
+                guard._releasing = True
+                raise
+            except Exception as exc:
+                # begin_comfyui_session owns faulting the coordinator and closing
+                # the Proxy Gate. Return a failed PromptRun so ComfyUI can call
+                # PromptQueue.task_done instead of killing its prompt worker.
+                guard._releasing = True
+                if guard._handoff_error is None and not isinstance(exc, RuntimeError):
+                    guard._handoff_error = (
+                        f"GPU Seatbelt handoff failed: {type(exc).__name__}: {exc}"
+                    )
+                logger.error("GPU Seatbelt rejected ComfyUI prompt before execution: %s", exc)
+                return guard._failed_prompt_run(
+                    executor, original_execute, args, kwargs, exc
+                )
+
             guard._active_workflows += 1
             try:
                 return await original_execute(executor, *args, **kwargs)
