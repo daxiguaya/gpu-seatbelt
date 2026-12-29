@@ -194,7 +194,6 @@ class StrataElasticAdapter:
                 raise StrataAdapterError("Strata rejected the Expert Cache recovery request")
         if full <= 0 or current <= 0 or current > full + 16:
             raise StrataAdapterError("Strata returned invalid Expert Cache capacity values")
-        full = min(full, full if current <= full else current)
         restored = await self._wait_for(
             lambda status: (
                 _values_for_key(status, "loaded") == [True]
