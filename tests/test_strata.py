@@ -158,3 +158,33 @@ def test_fault_recovery_refuses_inflight_or_unloaded_strata() -> None:
     adapter = StrataElasticAdapter(enabled=True, transport=transport)
     with pytest.raises(StrataAdapterError, match="no in-flight"):
         asyncio.run(adapter.recover_expert_cache(timeout=1))
+
+
+def test_capture_baseline_clamps_small_capacity_overread() -> None:
+    def transport(method, url, body, timeout):
+        return {
+            "expert_cache_mib": 8016,
+            "expert_cache_full_mib": 8000,
+            "in_flight": 0,
+        }
+
+    adapter = StrataElasticAdapter(enabled=True, transport=transport)
+
+    baseline = asyncio.run(adapter.capture_baseline())
+
+    assert baseline == 8000
+    assert adapter.baseline_cache_mib == 8000
+
+
+def test_capture_baseline_rejects_capacity_overread_above_tolerance() -> None:
+    def transport(method, url, body, timeout):
+        return {
+            "expert_cache_mib": 8017,
+            "expert_cache_full_mib": 8000,
+            "in_flight": 0,
+        }
+
+    adapter = StrataElasticAdapter(enabled=True, transport=transport)
+
+    with pytest.raises(StrataAdapterError, match="invalid Expert Cache"):
+        asyncio.run(adapter.capture_baseline())
