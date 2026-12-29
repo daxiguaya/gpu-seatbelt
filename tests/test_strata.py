@@ -153,10 +153,11 @@ def test_fault_recovery_uses_full_capacity_not_old_process_baseline() -> None:
 def test_fault_recovery_primes_missing_status_metrics_after_restart() -> None:
     calls = []
     status_states = [
-        {"loaded": True, "elastic": True, "in_flight": 0,
+        {"loaded": True, "activity": {"in_flight": 0},
          "vram": {"elastic": True}},
-        {"loaded": True, "elastic": True, "in_flight": 0,
-         "expert_cache_mib": 7168, "expert_cache_full_mib": 8030},
+        {"loaded": True, "activity": {"in_flight": 0},
+         "vram": {"elastic": True, "expert_cache_mib": 7168,
+                  "expert_cache_full_mib": 8030}},
     ]
 
     def transport(method, url, body, timeout):
@@ -193,7 +194,7 @@ def test_fault_recovery_refuses_unverifiable_vram_initialization_response() -> N
         if method == "POST":
             return {"status": "ok", "reserve_mib": None}
         return {
-            "loaded": True, "elastic": True, "in_flight": 0,
+            "loaded": True, "activity": {"in_flight": 0},
             "vram": {"elastic": True},
         }
 
