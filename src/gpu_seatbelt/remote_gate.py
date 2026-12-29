@@ -6,6 +6,7 @@ import asyncio
 import json
 import urllib.error
 import urllib.request
+from typing import Any
 
 
 class ProxyGateError(RuntimeError):
@@ -50,6 +51,24 @@ class ProxyGateClient:
         if not isinstance(result, dict) or result.get("ok") is not True:
             raise ProxyGateError(f"POST {path} returned an unexpected response")
         return result
+
+    def _get_health(self) -> dict[str, Any]:
+        request = urllib.request.Request(
+            self.base_url + "/__seatbelt/health",
+            headers={"Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProxyGateError(f"GET /__seatbelt/health failed: {exc}") from exc
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            raise ProxyGateError("proxy health endpoint returned an unexpected response")
+        return result
+
+    async def read_health(self) -> dict[str, Any]:
+        return await asyncio.to_thread(self._get_health)
 
     def close_now(self) -> None:
         """Startup-only synchronous close used when persisted state is faulted."""

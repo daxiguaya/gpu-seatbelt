@@ -1,0 +1,132 @@
+"""Explicit, fail-closed recovery from a persisted GPU ownership fault."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from gpu_seatbelt.locking import InterProcessLock
+from gpu_seatbelt.probes import probe_comfyui
+from gpu_seatbelt.remote_gate import ProxyGateClient
+from gpu_seatbelt.state import SeatState
+from gpu_seatbelt.strata import StrataElasticAdapter
+
+
+class RecoveryError(RuntimeError):
+    """Raised when fault recovery cannot prove safe Strata ownership."""
+
+
+def _write_state(path: Path, state: SeatState) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=path.name + ".", suffix=".tmp", dir=path.parent
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "state": state.value}, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _require_comfyui_stopped(base_url: str, timeout: float) -> None:
+    result = probe_comfyui(base_url, timeout)
+    if result.ok or result.http_status is not None:
+        raise RecoveryError("ComfyUI is reachable; stop ComfyUI before fault recovery")
+    error = (result.error or "").lower()
+    refused = (
+        "connection refused" in error
+        or "actively refused" in error
+        or "winerror 10061" in error
+    )
+    if not refused:
+        raise RecoveryError(
+            f"ComfyUI stop could not be verified (not a connection-refused result): {result.error}"
+        )
+
+
+async def recover_faulted_to_strata(
+    *,
+    lock: InterProcessLock,
+    state_path: str | Path,
+    strata: StrataElasticAdapter,
+    comfyui_url: str,
+    proxy_gate: ProxyGateClient,
+    minimum_restore_ratio: float = 0.9,
+    timeout: float = 60.0,
+    gate_drain_timeout: float = 120.0,
+) -> dict[str, Any]:
+    """Recover only a FAULTED journal, then reopen admission after verification."""
+    path = Path(state_path)
+    if not 0 < minimum_restore_ratio <= 1 or timeout <= 0 or gate_drain_timeout <= 0:
+        raise ValueError("invalid recovery thresholds or timeouts")
+
+    await asyncio.to_thread(lock.acquire, 0.0)
+    try:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RecoveryError(f"cannot read ownership journal: {exc}") from exc
+        if (
+            not isinstance(payload, dict)
+            or payload.get("version") != 1
+            or payload.get("state") != SeatState.FAULTED.value
+        ):
+            raise RecoveryError("recovery is permitted only from a valid FAULTED journal")
+
+        await proxy_gate.close_and_drain(timeout=gate_drain_timeout)
+        gate_status = await proxy_gate.read_health()
+        if (
+            gate_status.get("accepting_generations") is not False
+            or gate_status.get("in_flight") != 0
+            or gate_status.get("waiters") != 0
+        ):
+            raise RecoveryError("Proxy Gate is not verified closed and drained")
+
+        _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
+        if not await strata.is_healthy():
+            raise RecoveryError("Strata is not loaded, Elastic-enabled, and idle")
+
+        restored = await strata.recover_expert_cache(
+            minimum_restore_ratio=minimum_restore_ratio, timeout=timeout
+        )
+        if not await strata.is_healthy():
+            raise RecoveryError("Strata health changed after Expert Cache restoration")
+        _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
+
+        _write_state(path, SeatState.STRATA_ACTIVE)
+        try:
+            await proxy_gate.open()
+            opened = await proxy_gate.read_health()
+            if (
+                opened.get("accepting_generations") is not True
+                or opened.get("in_flight") != 0
+                or opened.get("waiters") != 0
+            ):
+                raise RecoveryError("Proxy Gate open state could not be verified")
+        except Exception:
+            try:
+                await proxy_gate.close_and_drain(timeout=gate_drain_timeout)
+            finally:
+                _write_state(path, SeatState.FAULTED)
+            raise
+
+        return {
+            "state": SeatState.STRATA_ACTIVE.value,
+            "expert_cache_mib": restored.get("expert_cache_mib"),
+            "expert_cache_full_mib": restored.get("expert_cache_full_mib"),
+            "proxy_gate_accepting": True,
+        }
+    finally:
+        lock.release()
