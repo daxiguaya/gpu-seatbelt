@@ -85,7 +85,7 @@ def test_capture_baseline_primes_missing_status_metrics_with_startup_reserve() -
         return {
             "status": "ok",
             "reserve_mib": None,
-            "expert_cache_mib": 7168,
+            "expert_cache_mib": 7300,
             "expert_cache_full_mib": 8192,
             "vram_free_mib": 1024,
         }
@@ -156,7 +156,7 @@ def test_fault_recovery_primes_missing_status_metrics_after_restart() -> None:
         {"loaded": True, "activity": {"in_flight": 0},
          "vram": {"elastic": True}},
         {"loaded": True, "activity": {"in_flight": 0},
-         "vram": {"elastic": True, "expert_cache_mib": 7168,
+         "vram": {"elastic": True, "expert_cache_mib": 7300,
                   "expert_cache_full_mib": 8030}},
     ]
 
@@ -165,7 +165,7 @@ def test_fault_recovery_primes_missing_status_metrics_after_restart() -> None:
         if method == "POST":
             return {
                 "status": "ok",
-                "expert_cache_mib": 7168,
+                "expert_cache_mib": 7300,
                 "expert_cache_full_mib": 8030,
                 "vram_free_mib": 1024,
             }
@@ -177,7 +177,7 @@ def test_fault_recovery_primes_missing_status_metrics_after_restart() -> None:
 
     result = asyncio.run(adapter.recover_expert_cache(timeout=1))
 
-    assert result["expert_cache_mib"] == 7168
+    assert result["expert_cache_mib"] == 7300
     assert adapter.baseline_cache_mib == 8030
     assert calls == [
         ("GET", None),
