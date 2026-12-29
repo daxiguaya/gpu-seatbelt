@@ -103,6 +103,7 @@ async def recover_faulted_to_strata(
         )
         if not await strata.is_healthy():
             raise RecoveryError("Strata health changed after Expert Cache restoration")
+        _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
 
         _write_state(path, SeatState.STRATA_ACTIVE)
         try:

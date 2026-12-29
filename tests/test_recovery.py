@@ -111,19 +111,20 @@ def test_recovery_refuses_open_or_busy_gate(tmp_path, monkeypatch):
         "gpu_seatbelt.recovery._require_comfyui_stopped", lambda *_: None
     )
     gate = FakeGate()
-    gate.accepting = True
+    gate.waiters = 1
+    strata = FakeStrata()
 
     with pytest.raises(RecoveryError, match="closed and drained"):
         asyncio.run(
             recover_faulted_to_strata(
                 lock=InterProcessLock(tmp_path / "gpu.lock"),
                 state_path=state_path,
-                strata=FakeStrata(),
+                strata=strata,
                 comfyui_url="http://127.0.0.1:8188",
                 proxy_gate=gate,
             )
         )
-    assert "restore" not in FakeStrata().calls
+    assert strata.calls == []
 
 
 def test_recovery_failure_keeps_journal_faulted_and_gate_closed(tmp_path, monkeypatch):

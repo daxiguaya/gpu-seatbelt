@@ -88,3 +88,23 @@ them.
 
 No workflow JSON, Open WebUI installed source, generated image files, or model
 files need to be changed by this installation.
+
+
+## Recovering a faulted ownership journal
+
+A `faulted` journal must never be deleted or edited manually. With ComfyUI
+stopped, Strata still loaded and Elastic-enabled, and the proxy running with
+its control token, use the explicit recovery command from the installed
+GPU Seatbelt package:
+
+```powershell
+gpu-seatbelt recover --config "E:\AI\Applications\GPUSeatbelt\config.json"
+```
+
+Recovery acquires the shared GPU lock, closes and drains proxy admission,
+requires ComfyUI's local queue API to refuse connections, verifies Strata is
+loaded and idle, restores Expert Cache against Strata's reported full capacity,
+and opens the proxy only after observing the configured restore ratio. Any
+failed check leaves the journal faulted and proxy admission closed. Do not
+start ComfyUI until the command reports `strata_active` and the health
+endpoint confirms admission is open.
