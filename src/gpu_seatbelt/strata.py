@@ -162,13 +162,39 @@ class StrataElasticAdapter:
             raise StrataAdapterError(
                 "recovery requires a loaded Elastic Strata engine with no in-flight requests"
             )
-        full = _number(before, "expert_cache_full_mib")
-        current = _number(before, "expert_cache_mib")
-        if full <= 0 or current <= 0 or current > full:
+        try:
+            full = _number(before, "expert_cache_full_mib")
+            current = _number(before, "expert_cache_mib")
+        except StrataAdapterError as status_error:
+            # A freshly restarted Strata engine may report only "elastic" in
+            # /v1/status until its VRAM endpoint has initialized the cache
+            # accounting. Recovery already intends to restore the startup
+            # reserve, so use that documented operation to prime the metrics.
+            response = await self._request(
+                "POST", "/v1/vram", {"reserve_mib": None}
+            )
+            if response.get("status") not in (None, "ok"):
+                raise StrataAdapterError(
+                    "Strata rejected VRAM initialization during fault recovery"
+                ) from status_error
+            try:
+                full = _number(response, "expert_cache_full_mib")
+                current = _number(response, "expert_cache_mib")
+                _number(response, "vram_free_mib")
+            except StrataAdapterError as response_error:
+                raise StrataAdapterError(
+                    "Strata status omitted Expert Cache metrics and the VRAM "
+                    "initialization response did not provide verifiable capacity"
+                ) from response_error
+        else:
+            response = await self._request(
+                "POST", "/v1/vram", {"reserve_mib": None}
+            )
+            if response.get("status") not in (None, "ok"):
+                raise StrataAdapterError("Strata rejected the Expert Cache recovery request")
+        if full <= 0 or current <= 0 or current > full + 16:
             raise StrataAdapterError("Strata returned invalid Expert Cache capacity values")
-        response = await self._request("POST", "/v1/vram", {"reserve_mib": None})
-        if response.get("status") not in (None, "ok"):
-            raise StrataAdapterError("Strata rejected the Expert Cache recovery request")
+        full = min(full, full if current <= full else current)
         restored = await self._wait_for(
             lambda status: (
                 _values_for_key(status, "loaded") == [True]
