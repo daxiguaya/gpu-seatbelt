@@ -141,10 +141,10 @@ class StrataElasticAdapter:
         else:
             cache = _number(status, "expert_cache_mib")
             full = _number(status, "expert_cache_full_mib")
-        if cache <= 0 or full <= 0 or cache > full:
+        if cache <= 0 or full <= 0 or cache > full + 16:
             raise StrataAdapterError("Strata returned invalid Expert Cache baseline values")
-        self._baseline_cache_mib = cache
-        return cache
+        self._baseline_cache_mib = min(cache, full)
+        return self._baseline_cache_mib
 
     async def recover_expert_cache(
         self, *, minimum_restore_ratio: float = 0.9, timeout: float = 60.0
