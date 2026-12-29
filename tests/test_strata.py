@@ -150,6 +150,64 @@ def test_fault_recovery_uses_full_capacity_not_old_process_baseline() -> None:
     assert ("POST", {"reserve_mib": None}) in calls
 
 
+def test_fault_recovery_primes_missing_status_metrics_after_restart() -> None:
+    calls = []
+    status_states = [
+        {"loaded": True, "elastic": True, "in_flight": 0,
+         "vram": {"elastic": True}},
+        {"loaded": True, "elastic": True, "in_flight": 0,
+         "expert_cache_mib": 7168, "expert_cache_full_mib": 8030},
+    ]
+
+    def transport(method, url, body, timeout):
+        calls.append((method, body))
+        if method == "POST":
+            return {
+                "status": "ok",
+                "expert_cache_mib": 7168,
+                "expert_cache_full_mib": 8030,
+                "vram_free_mib": 1024,
+            }
+        return status_states.pop(0)
+
+    adapter = StrataElasticAdapter(
+        enabled=True, poll_interval=0.001, transport=transport
+    )
+
+    result = asyncio.run(adapter.recover_expert_cache(timeout=1))
+
+    assert result["expert_cache_mib"] == 7168
+    assert adapter.baseline_cache_mib == 8030
+    assert calls == [
+        ("GET", None),
+        ("POST", {"reserve_mib": None}),
+        ("GET", None),
+    ]
+
+
+def test_fault_recovery_refuses_unverifiable_vram_initialization_response() -> None:
+    calls = []
+
+    def transport(method, url, body, timeout):
+        calls.append((method, body))
+        if method == "POST":
+            return {"status": "ok", "reserve_mib": None}
+        return {
+            "loaded": True, "elastic": True, "in_flight": 0,
+            "vram": {"elastic": True},
+        }
+
+    adapter = StrataElasticAdapter(enabled=True, transport=transport)
+
+    with pytest.raises(StrataAdapterError, match="did not provide verifiable capacity"):
+        asyncio.run(adapter.recover_expert_cache(timeout=1))
+
+    assert calls == [
+        ("GET", None),
+        ("POST", {"reserve_mib": None}),
+    ]
+
+
 def test_fault_recovery_refuses_inflight_or_unloaded_strata() -> None:
     def transport(method, url, body, timeout):
         return {"loaded": True, "elastic": True, "in_flight": 1,
