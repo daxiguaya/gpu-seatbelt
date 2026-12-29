@@ -174,7 +174,9 @@ class ComfyUIGuard:
             except asyncio.CancelledError:
                 guard._releasing = True
                 raise
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
+                # Catch every pre-execution adapter failure at this boundary so
+                # ComfyUI receives a failed PromptRun instead of losing its worker.
                 # begin_comfyui_session owns faulting the coordinator and closing
                 # the Proxy Gate. Return a failed PromptRun so ComfyUI can call
                 # PromptQueue.task_done instead of killing its prompt worker.
