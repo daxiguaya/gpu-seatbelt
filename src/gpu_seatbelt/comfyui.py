@@ -74,13 +74,18 @@ def _cuda_free_mib(payload: JsonObject) -> float:
         device_type = str(device.get("type", "")).lower()
         if device_type not in {"cuda", "gpu"}:
             continue
-        free = device.get("torch_vram_free")
+        # ComfyUI's vram_free is total reclaimable capacity: driver-free VRAM
+        # plus unused memory held by PyTorch's allocator. torch_vram_free reports
+        # only the allocator's unused cache and can stay near zero with
+        # cudaMallocAsync even when substantial device memory is available.
+        free = device.get("vram_free")
         if (
             not isinstance(free, (int, float))
             or isinstance(free, bool)
-            or float(free) <= 0
+            or float(free) < 0
         ):
-            free = device.get("vram_free")
+            # Compatibility fallback for older/custom /system_stats payloads.
+            free = device.get("torch_vram_free")
         if (
             not isinstance(free, (int, float))
             or isinstance(free, bool)
