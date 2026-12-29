@@ -70,3 +70,56 @@ def test_restore_uses_null_reserve_and_verifies_cache() -> None:
     result = asyncio.run(run())
     assert result["expert_cache_mib"] == 6500
     assert ("POST", {"reserve_mib": None}) in calls
+
+def test_capture_baseline_primes_missing_status_metrics_with_startup_reserve() -> None:
+    calls = []
+
+    def transport(method, url, body, timeout):
+        calls.append((method, url, body))
+        if method == "GET":
+            return {
+                "loaded": True,
+                "activity": {"in_flight": 0},
+                "vram": {"elastic": True},
+            }
+        return {
+            "status": "ok",
+            "reserve_mib": None,
+            "expert_cache_mib": 7168,
+            "expert_cache_full_mib": 8192,
+            "vram_free_mib": 1024,
+        }
+
+    adapter = StrataElasticAdapter(enabled=True, transport=transport)
+
+    async def run():
+        assert await adapter.is_healthy()
+        return await adapter.capture_baseline()
+
+    baseline = asyncio.run(run())
+    assert baseline == 7168
+    assert calls[-1] == (
+        "POST",
+        "http://127.0.0.1:8095/v1/vram",
+        {"reserve_mib": None},
+    )
+
+
+def test_capture_baseline_refuses_non_ok_vram_response() -> None:
+    def transport(method, url, body, timeout):
+        if method == "GET":
+            return {
+                "loaded": True,
+                "activity": {"in_flight": 0},
+                "vram": {"elastic": True},
+            }
+        return {"status": "not loaded", "reserve_mib": None}
+
+    adapter = StrataElasticAdapter(enabled=True, transport=transport)
+
+    async def run():
+        with pytest.raises(StrataAdapterError, match="startup VRAM reserve"):
+            await adapter.capture_baseline()
+
+    asyncio.run(run())
+
