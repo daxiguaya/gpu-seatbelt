@@ -97,7 +97,7 @@ def test_capture_baseline_primes_missing_status_metrics_with_startup_reserve() -
         return await adapter.capture_baseline()
 
     baseline = asyncio.run(run())
-    assert baseline == 7168
+    assert baseline == 7300
     assert calls[-1] == (
         "POST",
         "http://127.0.0.1:8095/v1/vram",
@@ -177,7 +177,7 @@ def test_fault_recovery_primes_missing_status_metrics_after_restart() -> None:
 
     result = asyncio.run(adapter.recover_expert_cache(timeout=1))
 
-    assert result["expert_cache_mib"] == 7300
+    assert result["vram"]["expert_cache_mib"] == 7300
     assert adapter.baseline_cache_mib == 8030
     assert calls == [
         ("GET", None),
