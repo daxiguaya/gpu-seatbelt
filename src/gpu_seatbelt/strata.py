@@ -95,7 +95,7 @@ class StrataElasticAdapter:
             len(loaded) == 1
             and loaded[0] is True
             and _number(status, "in_flight") == 0
-            and _number(status, "expert_cache_mib") > 0
+            and _values_for_key(status, "elastic") == [True]
         )
 
     @property
@@ -121,8 +121,31 @@ class StrataElasticAdapter:
 
     async def capture_baseline(self) -> float:
         status = await self.read_status()
-        cache = _number(status, "expert_cache_mib")
-        _number(status, "expert_cache_full_mib")
+        cache_values = _values_for_key(status, "expert_cache_mib")
+        full_values = _values_for_key(status, "expert_cache_full_mib")
+        if not cache_values or not full_values:
+            # Strata only publishes the VRAM measurements in /v1/status after
+            # the first successful POST /v1/vram. Prime them by restoring the
+            # engine's configured startup reserve while the model is idle.
+            if _number(status, "in_flight") != 0:
+                raise StrataAdapterError(
+                    "cannot initialize Strata VRAM baseline while requests are active"
+                )
+            measured = await self._request(
+                "POST", "/v1/vram", {"reserve_mib": None}
+            )
+            if measured.get("status") != "ok":
+                raise StrataAdapterError(
+                    "Strata did not apply the startup VRAM reserve while capturing baseline"
+                )
+            cache = _number(measured, "expert_cache_mib")
+            full = _number(measured, "expert_cache_full_mib")
+            _number(measured, "vram_free_mib")
+        else:
+            cache = _number(status, "expert_cache_mib")
+            full = _number(status, "expert_cache_full_mib")
+        if cache <= 0 or full <= 0 or cache > full:
+            raise StrataAdapterError("Strata returned invalid Expert Cache baseline values")
         self._baseline_cache_mib = cache
         return cache
 
