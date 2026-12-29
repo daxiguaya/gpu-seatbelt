@@ -7,7 +7,6 @@ import pytest
 
 from gpu_seatbelt.locking import InterProcessLock
 from gpu_seatbelt.recovery import RecoveryError, recover_faulted_to_strata
-from gpu_seatbelt.state import SeatState
 
 
 class FakeStrata:

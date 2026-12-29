@@ -8,7 +8,6 @@ import json
 import os
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 
 from gpu_seatbelt.probes import (
     probe_comfyui,
@@ -139,7 +138,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "recover":
         try:
             return run_recovery(args.config)
-        except Exception as exc:
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
             print(f"GPU Seatbelt recovery refused/failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 2
     if args.command == "proxy":
