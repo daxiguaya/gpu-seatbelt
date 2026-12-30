@@ -6,7 +6,7 @@
 - [ ] Record exact Strata and ComfyUI API/status payloads from the target workstation.
 - [ ] Verify the Open WebUI model connection can be pointed at a local proxy without editing installed package files.
 - [ ] Verify ComfyUI `/view` returns the same bytes before and after `/free`.
-- [ ] Pin the exact ComfyUI source revision used by the target installation.
+- [x] Pin the exact ComfyUI source revision used by the target installation (`81ede54`, v0.49.0).
 
 ## Milestone 1 — Read-only diagnostics
 
@@ -36,7 +36,7 @@ Exit criteria: all transition logic is testable without a GPU or running Strata/
 - [x] Yield with configurable reserve target (explicit opt-in).
 - [x] Restore using `reserve_mib: null`.
 - [x] Verify observed in-flight/cache/free-VRAM values, not HTTP status alone.
-- [ ] Test 409, 503, partial resize, malformed response, and timeout.
+- [x] Test 409, 503, partial resize below the free-VRAM floor, malformed/non-finite metrics, and timeout.
 - [ ] Integration test with explicit manual approval.
 
 Current implementation: `StrataElasticAdapter` is implemented with injectable transport and simulated tests. Error-status, partial-resize, and live payload behavior still need further coverage.
@@ -50,10 +50,10 @@ Exit criteria: repeated yield/restore cycles complete without unloading the Stra
 - [x] Queue drain and asynchronous `/free` completion polling with CUDA free-memory verification.
 - [x] Version adapter for the pinned ComfyUI v0.49.0 release (source commit 81ede54).
 - [x] Coordinator helper restores Strata after a workload exception; the live Guard deliberately faults closed on a framework-level executor exception because ComfyUI queue cleanup may be incomplete.
-- [ ] Live queue-race and process-restart tests.
-- [ ] Verify output image retrieval remains valid after `/free`.
+- [ ] Repeated live queue-race and process-restart tests.
+- [ ] Verify output image retrieval remains byte-identical after `/free`.
 
-Current implementation: `ComfyUIGuard` wraps v0.49.0 `PromptExecutor.execute_async`, `PromptQueue.task_done`, and `PromptQueue.get`. It holds one shared ownership session across running workflows, pauses new dequeues during asynchronous model release, then restores Strata. Runtime configuration and custom-node bootstrap are committed. Live installation and output-image validation remain pending.
+Current implementation: `ComfyUIGuard` wraps v0.49.0 `PromptExecutor.execute_async`, `PromptQueue.task_done`, and `PromptQueue.get`. It holds one shared ownership session across running workflows, pauses new dequeues during asynchronous model release, then restores Strata. One live workflow completed (8/8 steps); the finalization check exposed the ComfyUI VRAM metric-selection bug, now fixed in the merged main branch. Repeated full handoffs and post-`/free` output-byte validation remain pending.
 
 Exit criteria: ComfyUI cannot execute GPU work without a coordinator grant.
 
