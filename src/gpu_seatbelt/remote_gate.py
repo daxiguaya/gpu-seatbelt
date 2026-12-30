@@ -70,14 +70,26 @@ class ProxyGateClient:
     async def read_health(self) -> dict[str, Any]:
         return await asyncio.to_thread(self._get_health)
 
+    @staticmethod
+    def _require_closed(result: dict[str, Any]) -> None:
+        if (
+            result.get("accepting_generations") is not False
+            or result.get("in_flight") != 0
+        ):
+            raise ProxyGateError("proxy gate did not verify closed and drained")
+
     def close_now(self) -> None:
         """Startup-only synchronous close used when persisted state is faulted."""
-        self._post("/__seatbelt/gate/close", {"timeout": self.timeout})
+        result = self._post("/__seatbelt/gate/close", {"timeout": self.timeout})
+        self._require_closed(result)
 
     async def close_and_drain(self, *, timeout: float = 120.0) -> None:
-        await asyncio.to_thread(
+        result = await asyncio.to_thread(
             self._post, "/__seatbelt/gate/close", {"timeout": timeout}
         )
+        self._require_closed(result)
 
     async def open(self) -> None:
-        await asyncio.to_thread(self._post, "/__seatbelt/gate/open")
+        result = await asyncio.to_thread(self._post, "/__seatbelt/gate/open")
+        if result.get("accepting_generations") is not True:
+            raise ProxyGateError("proxy gate did not verify open")
