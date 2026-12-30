@@ -34,7 +34,7 @@ Responsibilities:
 - allow explicitly approved read-only health/status routes;
 - never buffer an entire streaming response merely to count it.
 
-The proxy must not assume that changing an Open WebUI model URL is sufficient until the exact Open WebUI configuration path is verified. Direct clients that bypass the proxy remain outside its protection and must be documented.
+The proxy must not assume that changing an Open WebUI model URL is sufficient until the exact Open WebUI configuration path is verified. Direct clients that bypass the proxy remain outside its protection and must be documented. Before enabling shared-GPU handoffs, Open WebUI's Strata connection must target the proxy (default `http://127.0.0.1:8096/v1`), not the Strata server directly (default `http://127.0.0.1:8095/v1`). The proxy is the only component that can hold a request lease for the entire streamed response.
 
 ### Strata Elastic adapter
 
@@ -42,8 +42,12 @@ Yield operation:
 
 1. Verify that Strata is loaded and not processing requests.
 2. POST `/v1/vram` with a configured `reserve_mib` target (initial test target: 8000 MiB).
-3. Read Strata status and verify observed Expert Cache reduction and free VRAM.
+3. Read Strata status and verify the model is still loaded, Elastic is still enabled, the request count is zero, the Expert Cache has shrunk, and free VRAM exceeds the configured minimum.
 4. Report `YIELDED` only after verification.
+
+Strata documents that a successful HTTP 200 can still represent a partial resize: `status: "ok"` does not guarantee the requested `reserve_mib` was reached. GPU Seatbelt therefore treats `reserve_mib` as the requested target but separately enforces the configured `min_free_vram_mib` fail-closed floor (4096 MiB in the target configuration). A partial resize below that floor is not a valid handoff.
+
+Strata also documents two HTTP 400 Expert Cache failures that can leave its residency table untrustworthy: the driver refusing to release a segment, or refilling a cache slot failing. The adapter preserves these error bodies with the `STRATA_CACHE_STATE_UNTRUSTED` marker, and the coordinator persists the fault reason. Automatic `reserve_mib: null` recovery is blocked for these faults. Recovery first requires ComfyUI stopped and Strata idle; the operator must also stop direct Strata clients (they can bypass the proxy), unload and reload the Strata model, then explicitly confirm that action with `gpu-seatbelt recover --engine-reloaded`.
 
 Restore operation:
 
@@ -62,7 +66,9 @@ In standalone mode the adapter observes `/queue` and waits for an empty queue. I
 
 Important: ComfyUI `/free` is asynchronous. A successful HTTP response means the request was accepted, not that models have finished unloading or GPU memory has been reclaimed. The adapter must poll observable state and use a timeout. A new job must not race with the release operation.
 
-ComfyUI internal APIs used by a Guard are version-sensitive. The first implementation must target and test the pinned ComfyUI version, isolate compatibility code, and include failure-path tests.
+If the custom-node config is missing or Guard bootstrap fails, the bootstrap installs a deny-all `PromptQueue.get` fallback. Pending prompts remain queued and no workflow starts until ComfyUI is restarted with a valid configuration. This prevents a broken integration from silently becoming a fail-open ComfyUI instance.
+
+ComfyUI internal APIs used by a Guard are version-sensitive. The first implementation targets ComfyUI v0.49.0 (source revision `81ede54`). Its `/system_stats` response puts the primary device first; release verification must use that device's free-VRAM metric rather than summing memory across unrelated GPUs. Keep compatibility code isolated and failure-path tests in place.
 
 ## Ownership state machine
 

@@ -87,3 +87,12 @@ def test_unknown_comfyui_queue_shape_is_not_assumed_idle() -> None:
 
     result = ProbeResult("comfyui", True, "http://localhost/queue", 200, 1.0, data={"other": []})
     assert summarize_comfyui(result)["queue_idle"] is None
+
+
+@patch("urllib.request.urlopen")
+def test_strata_probe_sends_optional_bearer_key(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _response({"loaded": True})
+    result = probe_strata("http://127.0.0.1:8095", api_key="local-secret")
+    request = mock_urlopen.call_args.args[0]
+    assert request.get_header("Authorization") == "Bearer local-secret"
+    assert result.ok

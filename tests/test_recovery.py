@@ -10,17 +10,23 @@ from gpu_seatbelt.recovery import RecoveryError, recover_faulted_to_strata
 
 
 class FakeStrata:
-    def __init__(self, *, healthy=True, fail_restore=False):
+    def __init__(self, *, healthy=True, fail_restore=False, restore_error=None):
         self.healthy = healthy
         self.fail_restore = fail_restore
+        self.restore_error = restore_error
         self.calls = []
 
     async def is_healthy(self):
         self.calls.append("health")
         return self.healthy
 
+    async def wait_until_idle(self, *, timeout):
+        self.calls.append("idle")
+
     async def recover_expert_cache(self, *, minimum_restore_ratio, timeout):
         self.calls.append("restore")
+        if self.restore_error is not None:
+            raise self.restore_error
         if self.fail_restore:
             raise RuntimeError("restore failed")
         return {"expert_cache_mib": 7200, "expert_cache_full_mib": 8000}
@@ -54,8 +60,11 @@ class FakeGate:
         self.accepting = True
 
 
-def write_fault(path):
-    path.write_text(json.dumps({"version": 1, "state": "faulted"}), encoding="utf-8")
+def write_fault(path, reason=None):
+    payload = {"version": 1, "state": "faulted"}
+    if reason:
+        payload["reason"] = reason
+    path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def test_recovery_restores_then_opens_gate(tmp_path, monkeypatch):
@@ -168,3 +177,96 @@ def test_gate_open_failure_refaults_journal(tmp_path, monkeypatch):
         )
     assert json.loads(state_path.read_text())["state"] == "faulted"
     assert gate.accepting is False
+
+
+def test_recovery_refuses_cache_residency_failure_without_manual_reload(
+    tmp_path, monkeypatch
+):
+    state_path = tmp_path / "state.json"
+    reason = (
+        "ComfyUI session start failed: StrataAdapterError: "
+        "STRATA_CACHE_STATE_UNTRUSTED: the driver refused to release an expert-cache segment"
+    )
+    write_fault(state_path, reason=reason)
+    monkeypatch.setattr(
+        "gpu_seatbelt.recovery._require_comfyui_stopped", lambda *_: None
+    )
+    strata = FakeStrata()
+    gate = FakeGate()
+
+    with pytest.raises(RecoveryError, match="unload and load the model"):
+        asyncio.run(
+            recover_faulted_to_strata(
+                lock=InterProcessLock(tmp_path / "gpu.lock"),
+                state_path=state_path,
+                strata=strata,
+                comfyui_url="http://127.0.0.1:8188",
+                proxy_gate=gate,
+            )
+        )
+
+    assert gate.calls == ["close", "health"]
+    assert gate.accepting is False
+    assert strata.calls == ["idle"]
+    assert json.loads(state_path.read_text())["state"] == "faulted"
+
+
+def test_recovery_after_manual_engine_reload_requires_explicit_flag(
+    tmp_path, monkeypatch
+):
+    state_path = tmp_path / "state.json"
+    reason = (
+        "ComfyUI session start failed: StrataAdapterError: "
+        "STRATA_CACHE_STATE_UNTRUSTED: VRAM: refilling the cache failed"
+    )
+    write_fault(state_path, reason=reason)
+    monkeypatch.setattr(
+        "gpu_seatbelt.recovery._require_comfyui_stopped", lambda *_: None
+    )
+    strata = FakeStrata()
+    gate = FakeGate()
+
+    result = asyncio.run(
+        recover_faulted_to_strata(
+            lock=InterProcessLock(tmp_path / "gpu.lock"),
+            state_path=state_path,
+            strata=strata,
+            comfyui_url="http://127.0.0.1:8188",
+            proxy_gate=gate,
+            engine_reloaded=True,
+        )
+    )
+
+    assert result["state"] == "strata_active"
+    assert strata.calls == ["health", "restore", "health"]
+    assert gate.accepting is True
+
+
+def test_recovery_persists_cache_reload_marker_if_recovery_hits_same_failure(
+    tmp_path, monkeypatch
+):
+    state_path = tmp_path / "state.json"
+    write_fault(state_path, reason="previous unrelated timeout")
+    monkeypatch.setattr(
+        "gpu_seatbelt.recovery._require_comfyui_stopped", lambda *_: None
+    )
+    strata = FakeStrata(
+        restore_error=RuntimeError(
+            "STRATA_CACHE_STATE_UNTRUSTED: refilling the cache failed"
+        )
+    )
+
+    with pytest.raises(RuntimeError, match="STRATA_CACHE_STATE_UNTRUSTED"):
+        asyncio.run(
+            recover_faulted_to_strata(
+                lock=InterProcessLock(tmp_path / "gpu.lock"),
+                state_path=state_path,
+                strata=strata,
+                comfyui_url="http://127.0.0.1:8188",
+                proxy_gate=FakeGate(),
+            )
+        )
+
+    journal = json.loads(state_path.read_text(encoding="utf-8"))
+    assert journal["state"] == "faulted"
+    assert "STRATA_CACHE_STATE_UNTRUSTED" in journal["reason"]

@@ -4,7 +4,7 @@ import asyncio
 import threading
 from typing import Any
 
-from gpu_seatbelt.comfyui_guard import ComfyUIGuard
+from gpu_seatbelt.comfyui_guard import ComfyUIGuard, install_fail_closed_queue
 from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffSteps
 from gpu_seatbelt.gate import StrataRequestGate
 from gpu_seatbelt.locking import InterProcessLock
@@ -343,3 +343,39 @@ def test_concurrent_handoff_failures_are_latched_once() -> None:
         assert guard._active_workflows == 0
 
     asyncio.run(scenario())
+
+
+def test_fail_closed_bootstrap_blocks_prompt_dequeue_without_consuming_queue() -> None:
+    class Queue:
+        def __init__(self) -> None:
+            self.pending = [("prompt", 1)]
+
+        def get(self, timeout: float | None = None):
+            return self.pending.pop(0) if self.pending else None
+
+    assert install_fail_closed_queue(Queue) is True
+    queue = Queue()
+
+    assert queue.get(timeout=0) is None
+    assert queue.pending == [("prompt", 1)]
+    assert Queue._gpu_seatbelt_fail_closed is True
+    assert install_fail_closed_queue(Queue) is False
+
+
+def test_guard_cannot_override_fail_closed_queue_without_restart() -> None:
+    class Executor:
+        async def execute_async(self, prompt, prompt_id, extra_data=None, execute_outputs=None):
+            return None
+
+    class Queue:
+        def get(self, timeout: float | None = None):
+            return None
+
+    install_fail_closed_queue(Queue)
+    guard = ComfyUIGuard()
+    try:
+        guard.install(Executor, Queue, FakeCoordinator())
+    except RuntimeError as exc:
+        assert "restart" in str(exc)
+    else:
+        raise AssertionError("Guard install unexpectedly bypassed fail-closed queue")

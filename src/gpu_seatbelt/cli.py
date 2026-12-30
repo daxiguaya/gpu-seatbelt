@@ -28,11 +28,21 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--strata-url", default="http://127.0.0.1:8095")
     status.add_argument("--comfyui-url", default="http://127.0.0.1:8188")
     status.add_argument("--timeout", type=float, default=3.0)
+    status.add_argument(
+        "--strata-api-key-env",
+        default="GPU_SEATBELT_STRATA_API_KEY",
+        help="environment variable containing the optional Strata API key",
+    )
     status.add_argument("--json", action="store_true", help="print machine-readable JSON")
     recover = subparsers.add_parser(
         "recover", help="restore Strata ownership from a verified FAULTED state"
     )
     recover.add_argument("--config", required=True, help="GPU Seatbelt runtime config JSON")
+    recover.add_argument(
+        "--engine-reloaded",
+        action="store_true",
+        help="confirm Strata model was manually unloaded and loaded after an Expert Cache residency failure",
+    )
     proxy = subparsers.add_parser("proxy", help="run the loopback Strata API proxy")
     proxy.add_argument("--strata-url", default="http://127.0.0.1:8095")
     proxy.add_argument("--port", type=int, default=8096)
@@ -57,11 +67,12 @@ def run_status(
     comfyui_url: str,
     timeout: float,
     as_json: bool = False,
+    strata_api_key: str | None = None,
 ) -> int:
     if timeout <= 0:
         raise ValueError("timeout must be greater than zero")
 
-    strata = probe_strata(strata_url, timeout)
+    strata = probe_strata(strata_url, timeout, api_key=strata_api_key)
     comfyui = probe_comfyui(comfyui_url, timeout)
     strata_summary = summarize_strata(strata)
     comfyui_summary = summarize_comfyui(comfyui)
@@ -96,7 +107,7 @@ def run_status(
     return 0 if strata.ok and comfyui.ok else 2
 
 
-def run_recovery(config_path: str) -> int:
+def run_recovery(config_path: str, *, engine_reloaded: bool = False) -> int:
     from gpu_seatbelt.locking import InterProcessLock
     from gpu_seatbelt.recovery import recover_faulted_to_strata
     from gpu_seatbelt.remote_gate import ProxyGateClient
@@ -107,7 +118,9 @@ def run_recovery(config_path: str) -> int:
     state_path = config.state_path or config.lock_path.with_name(
         config.lock_path.name + ".state.json"
     )
-    strata = StrataElasticAdapter(config.strata_url, enabled=True)
+    strata = StrataElasticAdapter(
+        config.strata_url, enabled=True, api_key=config.strata_api_key
+    )
     proxy_gate = ProxyGateClient(
         config.proxy_control_url, token=config.proxy_control_token
     )
@@ -121,6 +134,7 @@ def run_recovery(config_path: str) -> int:
             minimum_restore_ratio=config.cache_restore_ratio,
             timeout=config.operation_timeout,
             gate_drain_timeout=config.gate_drain_timeout,
+            engine_reloaded=engine_reloaded,
         )
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -132,12 +146,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "status":
         try:
-            return run_status(args.strata_url, args.comfyui_url, args.timeout, args.json)
+            return run_status(
+                args.strata_url,
+                args.comfyui_url,
+                args.timeout,
+                args.json,
+                os.environ.get(args.strata_api_key_env),
+            )
         except ValueError as exc:
             parser.error(str(exc))
     if args.command == "recover":
         try:
-            return run_recovery(args.config)
+            return run_recovery(args.config, engine_reloaded=args.engine_reloaded)
         except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
             print(f"GPU Seatbelt recovery refused/failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 2

@@ -13,21 +13,28 @@ from gpu_seatbelt.locking import InterProcessLock
 from gpu_seatbelt.probes import probe_comfyui
 from gpu_seatbelt.remote_gate import ProxyGateClient
 from gpu_seatbelt.state import SeatState
-from gpu_seatbelt.strata import StrataElasticAdapter
+from gpu_seatbelt.strata import CACHE_STATE_UNTRUSTED_MARKER, StrataElasticAdapter
 
 
 class RecoveryError(RuntimeError):
     """Raised when fault recovery cannot prove safe Strata ownership."""
 
 
-def _write_state(path: Path, state: SeatState) -> None:
+def _is_zero_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value == 0
+
+
+def _write_state(path: Path, state: SeatState, *, reason: str | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
         prefix=path.name + ".", suffix=".tmp", dir=path.parent
     )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump({"version": 1, "state": state.value}, stream, sort_keys=True)
+            payload: dict[str, Any] = {"version": 1, "state": state.value}
+            if reason:
+                payload["reason"] = reason
+            json.dump(payload, stream, sort_keys=True)
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
@@ -66,6 +73,7 @@ async def recover_faulted_to_strata(
     minimum_restore_ratio: float = 0.9,
     timeout: float = 60.0,
     gate_drain_timeout: float = 120.0,
+    engine_reloaded: bool = False,
 ) -> dict[str, Any]:
     """Recover only a FAULTED journal, then reopen admission after verification."""
     path = Path(state_path)
@@ -89,18 +97,37 @@ async def recover_faulted_to_strata(
         gate_status = await proxy_gate.read_health()
         if (
             gate_status.get("accepting_generations") is not False
-            or gate_status.get("in_flight") != 0
-            or gate_status.get("waiters") != 0
+            or not _is_zero_count(gate_status.get("in_flight"))
+            or not _is_zero_count(gate_status.get("waiters"))
         ):
             raise RecoveryError("Proxy Gate is not verified closed and drained")
 
         _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
+        fault_reason = payload.get("reason", "")
+        if (
+            CACHE_STATE_UNTRUSTED_MARKER in str(fault_reason)
+            and not engine_reloaded
+        ):
+            await strata.wait_until_idle(timeout=timeout)
+            raise RecoveryError(
+                "Strata reported an Expert Cache residency failure. ComfyUI is "
+                "verified stopped and Strata is idle. Stop any direct Strata clients, "
+                "unload and load the model in Strata, then rerun recovery with "
+                "--engine-reloaded."
+            )
+
         if not await strata.is_healthy():
             raise RecoveryError("Strata is not loaded, Elastic-enabled, and idle")
 
-        restored = await strata.recover_expert_cache(
-            minimum_restore_ratio=minimum_restore_ratio, timeout=timeout
-        )
+        try:
+            restored = await strata.recover_expert_cache(
+                minimum_restore_ratio=minimum_restore_ratio, timeout=timeout
+            )
+        except Exception as exc:
+            if CACHE_STATE_UNTRUSTED_MARKER in str(exc):
+                updated_reason = f"{fault_reason}; recovery: {exc}".strip("; ")
+                _write_state(path, SeatState.FAULTED, reason=updated_reason)
+            raise
         if not await strata.is_healthy():
             raise RecoveryError("Strata health changed after Expert Cache restoration")
         _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
@@ -119,7 +146,7 @@ async def recover_faulted_to_strata(
             try:
                 await proxy_gate.close_and_drain(timeout=gate_drain_timeout)
             finally:
-                _write_state(path, SeatState.FAULTED)
+                _write_state(path, SeatState.FAULTED, reason=str(fault_reason) or None)
             raise
 
         return {

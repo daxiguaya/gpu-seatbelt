@@ -243,3 +243,58 @@ def test_release_verification_uses_total_reclaimable_vram_delta() -> None:
     )
     assert _cuda_free_mib(result) == 8 * 1024
 
+
+
+def test_memory_metric_uses_comfyui_primary_cuda_device_only() -> None:
+    payload = {
+        "devices": [
+            {"type": "cuda", "index": 1, "vram_free": 1024 * _MIB,
+             "torch_vram_free": 32 * _MIB},
+            {"type": "cuda", "index": 0, "vram_free": 15000 * _MIB,
+             "torch_vram_free": 24 * _MIB},
+        ]
+    }
+    # ComfyUI v0.49.0 explicitly places its primary device first.
+    assert _cuda_free_mib(payload) == 1024
+
+
+def test_memory_metric_does_not_fall_through_to_secondary_gpu() -> None:
+    payload = {
+        "devices": [
+            {"type": "cuda", "index": 1, "torch_vram_free": -1},
+            {"type": "cuda", "index": 0, "vram_free": 15000 * _MIB},
+        ]
+    }
+    with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
+        _cuda_free_mib(payload)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf")])
+def test_memory_metric_rejects_non_finite_primary_vram(invalid: float) -> None:
+    payload = {"devices": [{"type": "cuda", "vram_free": invalid}]}
+    with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
+        _cuda_free_mib(payload)
+
+
+def test_memory_metric_rejects_non_finite_allocator_fallback() -> None:
+    payload = {
+        "devices": [
+            {"type": "cuda", "vram_free": None, "torch_vram_free": float("nan")}
+        ]
+    }
+    with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
+        _cuda_free_mib(payload)
+
+
+def test_memory_metric_rejects_negative_total_even_if_allocator_cache_is_large() -> None:
+    payload = {
+        "devices": [
+            {
+                "type": "cuda",
+                "vram_free": -1024 * _MIB,
+                "torch_vram_free": 8192 * _MIB,
+            }
+        ]
+    }
+    with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
+        _cuda_free_mib(payload)

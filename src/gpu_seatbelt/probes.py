@@ -29,14 +29,15 @@ class ProbeResult:
         return asdict(self)
 
 
-def _get_json(base_url: str, path: str, timeout: float) -> ProbeResult:
+def _get_json(
+    base_url: str, path: str, timeout: float, *, api_key: str | None = None
+) -> ProbeResult:
     url = urljoin(base_url.rstrip("/") + "/", path.lstrip("/"))
     started = time.perf_counter()
-    request = urllib.request.Request(
-        url,
-        headers={"Accept": "application/json", "User-Agent": "GPU-Seatbelt/0.1"},
-        method="GET",
-    )
+    headers = {"Accept": "application/json", "User-Agent": "GPU-Seatbelt/0.1"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    request = urllib.request.Request(url, headers=headers, method="GET")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             status = response.status
@@ -93,9 +94,11 @@ def _get_json(base_url: str, path: str, timeout: float) -> ProbeResult:
         )
 
 
-def probe_strata(base_url: str, timeout: float = 3.0) -> ProbeResult:
+def probe_strata(
+    base_url: str, timeout: float = 3.0, *, api_key: str | None = None
+) -> ProbeResult:
     """Read Strata's status endpoint; never sends a mutating request."""
-    result = _get_json(base_url, "/v1/status", timeout)
+    result = _get_json(base_url, "/v1/status", timeout, api_key=api_key)
     result.service = "strata"
     return result
 
