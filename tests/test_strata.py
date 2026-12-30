@@ -375,7 +375,7 @@ def test_non_finite_cache_metric_is_rejected() -> None:
         enabled=True,
         transport=lambda *args: _status(cache=float("nan"), full=8000),
     )
-    with pytest.raises(StrataAdapterError, match="must be finite"):
+    with pytest.raises(StrataAdapterError, match="finite numeric"):
         asyncio.run(adapter.capture_baseline())
 
 
