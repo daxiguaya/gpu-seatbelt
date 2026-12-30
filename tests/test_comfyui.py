@@ -284,3 +284,17 @@ def test_memory_metric_rejects_non_finite_allocator_fallback() -> None:
     }
     with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
         _cuda_free_mib(payload)
+
+
+def test_memory_metric_rejects_negative_total_even_if_allocator_cache_is_large() -> None:
+    payload = {
+        "devices": [
+            {
+                "type": "cuda",
+                "vram_free": -1024 * _MIB,
+                "torch_vram_free": 8192 * _MIB,
+            }
+        ]
+    }
+    with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
+        _cuda_free_mib(payload)
