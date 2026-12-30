@@ -61,7 +61,7 @@ def _mark_startup_fault(reason: str) -> None:
                 stream,
                 ensure_ascii=False,
             )
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, _state_path)
