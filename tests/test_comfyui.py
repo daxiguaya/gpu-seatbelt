@@ -267,3 +267,10 @@ def test_memory_metric_does_not_fall_through_to_secondary_gpu() -> None:
     }
     with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
         _cuda_free_mib(payload)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf")])
+def test_memory_metric_rejects_non_finite_primary_vram(invalid: float) -> None:
+    payload = {"devices": [{"type": "cuda", "vram_free": invalid}]}
+    with pytest.raises(ComfyUIAdapterError, match="Primary CUDA device"):
+        _cuda_free_mib(payload)
