@@ -96,6 +96,7 @@ def _cuda_free_mib(payload: JsonObject) -> float:
     if (
         not isinstance(free, (int, float))
         or isinstance(free, bool)
+        or not math.isfinite(float(free))
         or float(free) < 0
     ):
         raise ComfyUIAdapterError("Primary CUDA device has no valid numeric VRAM-free field")
