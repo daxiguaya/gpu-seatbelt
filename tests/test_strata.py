@@ -52,7 +52,7 @@ def test_yield_requires_observed_cache_reduction_and_free_vram() -> None:
         if method == "POST":
             return {"status": "ok", "expert_cache_mib": 2000,
                     "expert_cache_full_mib": 8000, "vram_free_mib": 5000}
-        return states.pop(0)
+        return states.pop(0) if len(states) > 1 else states[0]
 
     adapter = StrataElasticAdapter(
         enabled=True, poll_interval=0.001, transport=transport
@@ -81,7 +81,7 @@ def test_restore_uses_null_reserve_and_verifies_loaded_elastic_cache() -> None:
         calls.append((method, body))
         if method == "POST":
             return {"status": "ok"}
-        return states.pop(0)
+        return states.pop(0) if len(states) > 1 else states[0]
 
     adapter = StrataElasticAdapter(
         enabled=True, poll_interval=0.001, transport=transport
@@ -160,7 +160,7 @@ def test_fault_recovery_uses_full_capacity_not_old_process_baseline() -> None:
         calls.append((method, body))
         if method == "POST":
             return {"status": "ok"}
-        return states.pop(0)
+        return states.pop(0) if len(states) > 1 else states[0]
 
     adapter = StrataElasticAdapter(
         enabled=True, poll_interval=0.001, transport=transport
@@ -187,7 +187,7 @@ def test_fault_recovery_primes_missing_status_metrics_after_restart() -> None:
                 "expert_cache_full_mib": 8030,
                 "vram_free_mib": 1024,
             }
-        return status_states.pop(0)
+        return status_states.pop(0) if len(status_states) > 1 else status_states[0]
 
     adapter = StrataElasticAdapter(
         enabled=True, poll_interval=0.001, transport=transport
@@ -284,7 +284,7 @@ def test_yield_fails_closed_when_loaded_flag_is_false_despite_stale_cache_values
     def transport(method, url, body, timeout):
         if method == "POST":
             return {"status": "ok"}
-        return states.pop(0)
+        return states.pop(0) if len(states) > 1 else states[0]
 
     adapter = StrataElasticAdapter(
         enabled=True, poll_interval=0.001, transport=transport
@@ -310,7 +310,7 @@ def test_restore_fails_closed_when_model_is_unloaded_despite_full_stale_cache_va
     def transport(method, url, body, timeout):
         if method == "POST":
             return {"status": "ok"}
-        return states.pop(0)
+        return states.pop(0) if len(states) > 1 else states[0]
 
     adapter = StrataElasticAdapter(
         enabled=True, poll_interval=0.001, transport=transport
@@ -333,7 +333,7 @@ def test_partial_yield_below_minimum_free_vram_is_rejected() -> None:
     def transport(method, url, body, timeout):
         if method == "POST":
             return {"status": "ok"}
-        return states.pop(0)
+        return states.pop(0) if len(states) > 1 else states[0]
 
     adapter = StrataElasticAdapter(
         enabled=True, poll_interval=0.001, transport=transport
