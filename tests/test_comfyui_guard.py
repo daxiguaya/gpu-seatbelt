@@ -4,7 +4,7 @@ import asyncio
 import threading
 from typing import Any
 
-from gpu_seatbelt.comfyui_guard import ComfyUIGuard
+from gpu_seatbelt.comfyui_guard import ComfyUIGuard, install_fail_closed_queue
 from gpu_seatbelt.coordinator import HandoffCoordinator, HandoffSteps
 from gpu_seatbelt.gate import StrataRequestGate
 from gpu_seatbelt.locking import InterProcessLock
@@ -343,3 +343,20 @@ def test_concurrent_handoff_failures_are_latched_once() -> None:
         assert guard._active_workflows == 0
 
     asyncio.run(scenario())
+
+
+def test_fail_closed_bootstrap_blocks_prompt_dequeue_without_consuming_queue() -> None:
+    class Queue:
+        def __init__(self) -> None:
+            self.pending = [("prompt", 1)]
+
+        def get(self, timeout: float | None = None):
+            return self.pending.pop(0) if self.pending else None
+
+    assert install_fail_closed_queue(Queue) is True
+    queue = Queue()
+
+    assert queue.get(timeout=0) is None
+    assert queue.pending == [("prompt", 1)]
+    assert Queue._gpu_seatbelt_fail_closed is True
+    assert install_fail_closed_queue(Queue) is False
