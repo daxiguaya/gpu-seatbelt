@@ -42,8 +42,10 @@ Yield operation:
 
 1. Verify that Strata is loaded and not processing requests.
 2. POST `/v1/vram` with a configured `reserve_mib` target (initial test target: 8000 MiB).
-3. Read Strata status and verify observed Expert Cache reduction and free VRAM.
+3. Read Strata status and verify the model is still loaded, Elastic is still enabled, the request count is zero, the Expert Cache has shrunk, and free VRAM exceeds the configured minimum.
 4. Report `YIELDED` only after verification.
+
+Strata documents that a successful HTTP 200 can still represent a partial resize: `status: "ok"` does not guarantee the requested `reserve_mib` was reached. GPU Seatbelt therefore treats `reserve_mib` as the requested target but separately enforces the configured `min_free_vram_mib` fail-closed floor (4096 MiB in the target configuration). A partial resize below that floor is not a valid handoff.
 
 Restore operation:
 
@@ -62,7 +64,7 @@ In standalone mode the adapter observes `/queue` and waits for an empty queue. I
 
 Important: ComfyUI `/free` is asynchronous. A successful HTTP response means the request was accepted, not that models have finished unloading or GPU memory has been reclaimed. The adapter must poll observable state and use a timeout. A new job must not race with the release operation.
 
-ComfyUI internal APIs used by a Guard are version-sensitive. The first implementation must target and test the pinned ComfyUI version, isolate compatibility code, and include failure-path tests.
+ComfyUI internal APIs used by a Guard are version-sensitive. The first implementation targets ComfyUI v0.49.0 (source revision `81ede54`). Its `/system_stats` response puts the primary device first; release verification must use that device's free-VRAM metric rather than summing memory across unrelated GPUs. Keep compatibility code isolated and failure-path tests in place.
 
 ## Ownership state machine
 
