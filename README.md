@@ -30,7 +30,7 @@ The initial goal is to let Strata retain its loaded model while temporarily yiel
 2. **Strata Elastic adapter** — implemented with explicit opt-in; verifies in-flight count, observed Expert Cache reduction, and free-VRAM threshold.
 3. **ComfyUI adapter** — implemented with explicit opt-in; waits for empty running/pending queues, calls `POST /free`, and verifies a configured CUDA free-memory increase.
 4. **Strata API Proxy** — implemented as an optional FastAPI/httpx app; forwards OpenAI-compatible traffic, gates generation endpoints, and holds a request lease until the streamed response completes. It has not yet been connected to Open WebUI.
-5. **ComfyUI Guard** — implemented for the pinned v0.49.0 PromptExecutor hook, with a custom-node bootstrap and startup health check. It is not yet installed on the target workstation.
+5. **ComfyUI Guard** — implemented for the pinned v0.49.0 PromptExecutor hook and installed for one live workflow smoke test. Bootstrap failures now block PromptQueue dequeue rather than silently allowing unguarded workflows. Repeated end-to-end handoffs remain unvalidated.
 
 See [Architecture](docs/architecture.md), [Development Plan](docs/development-plan.md), and [Read-only diagnostics](docs/read-only-diagnostics.md).
 
