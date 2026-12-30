@@ -27,13 +27,23 @@ _CACHE_STATE_FAILURES = (
 )
 
 
-def _http_json(method: str, url: str, body: JsonObject | None, timeout: float) -> JsonObject:
+def _http_json(
+    method: str,
+    url: str,
+    body: JsonObject | None,
+    timeout: float,
+    *,
+    api_key: str | None = None,
+) -> JsonObject:
     data = None if body is None else json.dumps(body).encode("utf-8")
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     request = urllib.request.Request(
         url,
         data=data,
         method=method,
-        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -126,20 +136,33 @@ class StrataElasticAdapter:
         enabled: bool = False,
         timeout: float = 5.0,
         poll_interval: float = 0.5,
+        api_key: str | None = None,
         transport: Transport = _http_json,
     ) -> None:
         if timeout <= 0 or poll_interval <= 0:
             raise ValueError("timeout and poll_interval must be positive")
+        if api_key is not None and not isinstance(api_key, str):
+            raise TypeError("Strata API key must be a string")
         self.base_url = base_url.rstrip("/")
         self.enabled = enabled
         self.timeout = timeout
         self.poll_interval = poll_interval
+        self.api_key = api_key.strip() if api_key and api_key.strip() else None
         self.transport = transport
         self._baseline_cache_mib: float | None = None
 
     async def _request(
         self, method: str, path: str, body: JsonObject | None = None
     ) -> JsonObject:
+        if self.transport is _http_json:
+            return await asyncio.to_thread(
+                _http_json,
+                method,
+                f"{self.base_url}{path}",
+                body,
+                self.timeout,
+                api_key=self.api_key,
+            )
         return await asyncio.to_thread(
             self.transport, method, f"{self.base_url}{path}", body, self.timeout
         )
