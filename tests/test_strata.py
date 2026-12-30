@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import urllib.error
 
 import pytest
@@ -354,11 +355,15 @@ def test_partial_yield_below_minimum_free_vram_is_rejected() -> None:
 def test_http_conflict_and_unavailable_errors_are_wrapped(monkeypatch, status_code: int) -> None:
     def fail(*args, **kwargs):
         raise urllib.error.HTTPError(
-            "http://127.0.0.1:8095/v1/vram", status_code, "upstream error", {}, None
+            "http://127.0.0.1:8095/v1/vram",
+            status_code,
+            "upstream error",
+            {},
+            io.BytesIO(b'{"error":{"message":"upstream error"}}'),
         )
 
     monkeypatch.setattr(strata_module.urllib.request, "urlopen", fail)
-    with pytest.raises(StrataAdapterError, match=f"HTTP Error {status_code}"):
+    with pytest.raises(StrataAdapterError, match=f"HTTP {status_code}"):
         strata_module._http_json(
             "POST", "http://127.0.0.1:8095/v1/vram", {"reserve_mib": 8000}, 1
         )
@@ -383,3 +388,45 @@ def test_yield_rejects_zero_free_vram_floor() -> None:
                 min_free_vram_mib=0,
             )
         )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "the driver refused to release an expert-cache segment",
+        "VRAM: refilling the cache failed: CUDA error",
+    ],
+)
+def test_cache_residency_failure_is_marked_as_reload_required(
+    monkeypatch, message: str
+) -> None:
+    body = json.dumps({"error": {"type": "invalid_request_error", "message": message}}).encode()
+
+    def fail(*args, **kwargs):
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8095/v1/vram", 400, "Bad Request", {}, io.BytesIO(body)
+        )
+
+    monkeypatch.setattr(strata_module.urllib.request, "urlopen", fail)
+    with pytest.raises(StrataAdapterError, match="STRATA_CACHE_STATE_UNTRUSTED"):
+        strata_module._http_json(
+            "POST", "http://127.0.0.1:8095/v1/vram", {"reserve_mib": None}, 1
+        )
+
+
+def test_ordinary_strata_vram_400_does_not_require_cache_rebuild(monkeypatch) -> None:
+    body = json.dumps(
+        {"error": {"type": "invalid_request_error", "message": "Elastic VRAM is disabled"}}
+    ).encode()
+
+    def fail(*args, **kwargs):
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8095/v1/vram", 400, "Bad Request", {}, io.BytesIO(body)
+        )
+
+    monkeypatch.setattr(strata_module.urllib.request, "urlopen", fail)
+    with pytest.raises(StrataAdapterError, match="Elastic VRAM is disabled") as exc:
+        strata_module._http_json(
+            "POST", "http://127.0.0.1:8095/v1/vram", {"reserve_mib": None}, 1
+        )
+    assert "STRATA_CACHE_STATE_UNTRUSTED" not in str(exc.value)
