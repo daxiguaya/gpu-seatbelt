@@ -240,3 +240,28 @@ class ComfyUIGuard:
         executor_class._gpu_seatbelt_guard_installed = True
         queue_class._gpu_seatbelt_guard_installed = True
         return True
+
+
+def install_fail_closed_queue(queue_class: type) -> bool:
+    """Block all prompt dequeues when Guard bootstrap cannot be trusted.
+
+    Returning None makes ComfyUI's worker process maintenance flags but never
+    starts a queued workflow. This is deliberately a deny-all fallback for a
+    custom-node startup failure; restart ComfyUI after fixing the configuration.
+    """
+    if getattr(queue_class, "_gpu_seatbelt_guard_installed", False):
+        return False
+    if getattr(queue_class, "_gpu_seatbelt_fail_closed", False):
+        return False
+    original_get = getattr(queue_class, "get", None)
+    if not callable(original_get):
+        raise TypeError("ComfyUI PromptQueue.get was not found for fail-closed bootstrap")
+
+    def blocked_get(queue: Any, timeout: float | None = None) -> None:
+        return None
+
+    blocked_get._gpu_seatbelt_original = original_get
+    blocked_get._gpu_seatbelt_fail_closed = True
+    queue_class.get = blocked_get
+    queue_class._gpu_seatbelt_fail_closed = True
+    return True
