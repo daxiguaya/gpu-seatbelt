@@ -73,6 +73,26 @@ def _mark_startup_fault(reason: str) -> None:
         raise
 
 
+def _block_queue_locally(queue_class: type) -> bool:
+    """Last-resort fallback that does not depend on importing gpu_seatbelt."""
+    if getattr(queue_class, "_gpu_seatbelt_guard_installed", False):
+        return False
+    if getattr(queue_class, "_gpu_seatbelt_fail_closed", False):
+        return False
+    original_get = getattr(queue_class, "get", None)
+    if not callable(original_get):
+        raise TypeError("ComfyUI PromptQueue.get is unavailable")
+
+    def blocked_get(queue, timeout=None):
+        return None
+
+    blocked_get._gpu_seatbelt_original = original_get
+    blocked_get._gpu_seatbelt_fail_closed = True
+    queue_class.get = blocked_get
+    queue_class._gpu_seatbelt_fail_closed = True
+    return True
+
+
 def _fail_closed_startup(reason: str) -> None:
     # A missing or broken config must not leave ComfyUI accepting workflows
     # without the coordinator hook. Returning None from PromptQueue.get keeps
@@ -80,9 +100,16 @@ def _fail_closed_startup(reason: str) -> None:
     try:
         import execution
 
-        from gpu_seatbelt.comfyui_guard import install_fail_closed_queue
+        try:
+            from gpu_seatbelt.comfyui_guard import install_fail_closed_queue
 
-        installed = install_fail_closed_queue(execution.PromptQueue)
+            installed = install_fail_closed_queue(execution.PromptQueue)
+        except Exception:
+            logger.exception(
+                "GPU Seatbelt package fallback unavailable; using local PromptQueue block"
+            )
+            installed = _block_queue_locally(execution.PromptQueue)
+
         logger.critical(
             "GPU Seatbelt startup failed; ComfyUI prompt queue is %s: %s",
             "blocked" if installed else "already protected",
