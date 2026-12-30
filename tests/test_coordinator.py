@@ -236,3 +236,33 @@ def test_abort_journal_failure_still_releases_both_locks(tmp_path, monkeypatch) 
 
     asyncio.run(run())
 
+
+
+def test_fault_journal_preserves_strata_cache_recovery_marker(tmp_path) -> None:
+    import json
+
+    async def fail_yield() -> bool:
+        raise RuntimeError(
+            "STRATA_CACHE_STATE_UNTRUSTED: the driver refused to release an expert-cache segment"
+        )
+
+    coordinator = HandoffCoordinator(
+        InterProcessLock(tmp_path / "gpu.lock"),
+        HandoffSteps(
+            drain_strata=make_step(),
+            yield_strata=fail_yield,
+            verify_comfyui_ready=make_step(),
+            drain_comfyui=make_step(),
+            release_comfyui=make_step(),
+            restore_strata=make_step(),
+            verify_strata_ready=make_step(),
+        ),
+        StrataRequestGate(),
+    )
+
+    with pytest.raises(HandoffFailed):
+        asyncio.run(coordinator.begin_comfyui_session())
+
+    journal = json.loads(coordinator.state_path.read_text(encoding="utf-8"))
+    assert journal["state"] == "faulted"
+    assert "STRATA_CACHE_STATE_UNTRUSTED" in journal["reason"]
