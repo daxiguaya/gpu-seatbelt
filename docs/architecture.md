@@ -47,6 +47,8 @@ Yield operation:
 
 Strata documents that a successful HTTP 200 can still represent a partial resize: `status: "ok"` does not guarantee the requested `reserve_mib` was reached. GPU Seatbelt therefore treats `reserve_mib` as the requested target but separately enforces the configured `min_free_vram_mib` fail-closed floor (4096 MiB in the target configuration). A partial resize below that floor is not a valid handoff.
 
+Strata also documents two HTTP 400 Expert Cache failures that can leave its residency table untrustworthy: the driver refusing to release a segment, or refilling a cache slot failing. The adapter preserves these error bodies with the `STRATA_CACHE_STATE_UNTRUSTED` marker, and the coordinator persists the fault reason. Automatic `reserve_mib: null` recovery is blocked for these faults. The operator must unload and reload the Strata model, then explicitly confirm that action with `gpu-seatbelt recover --engine-reloaded`.
+
 Restore operation:
 
 1. Verify ComfyUI is idle and has released its models.
