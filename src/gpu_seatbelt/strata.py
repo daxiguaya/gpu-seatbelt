@@ -20,6 +20,13 @@ class StrataAdapterError(RuntimeError):
     """Raised when Strata cannot be controlled or verified safely."""
 
 
+CACHE_STATE_UNTRUSTED_MARKER = "STRATA_CACHE_STATE_UNTRUSTED"
+_CACHE_STATE_FAILURES = (
+    "the driver refused to release an expert-cache segment",
+    "refilling the cache failed",
+)
+
+
 def _http_json(method: str, url: str, body: JsonObject | None, timeout: float) -> JsonObject:
     data = None if body is None else json.dumps(body).encode("utf-8")
     request = urllib.request.Request(
@@ -31,6 +38,33 @@ def _http_json(method: str, url: str, body: JsonObject | None, timeout: float) -
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        body_text = raw.decode("utf-8", errors="replace").strip()
+        try:
+            error_payload = json.loads(body_text) if body_text else {}
+        except json.JSONDecodeError:
+            error_payload = {}
+        error = error_payload.get("error") if isinstance(error_payload, dict) else None
+        message = (
+            error.get("message")
+            if isinstance(error, dict) and isinstance(error.get("message"), str)
+            else error_payload.get("message")
+            if isinstance(error_payload, dict) and isinstance(error_payload.get("message"), str)
+            else body_text
+        )
+        detail = message or str(exc.reason)
+        if (
+            exc.code == 400
+            and url.rstrip("/").endswith("/v1/vram")
+            and any(marker in detail.lower() for marker in _CACHE_STATE_FAILURES)
+        ):
+            raise StrataAdapterError(
+                f"{CACHE_STATE_UNTRUSTED_MARKER}: {detail}"
+            ) from exc
+        raise StrataAdapterError(
+            f"{method} {url} returned HTTP {exc.code}: {detail}"
+        ) from exc
     except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise StrataAdapterError(f"{method} {url} failed: {exc}") from exc
     if not isinstance(payload, dict):
