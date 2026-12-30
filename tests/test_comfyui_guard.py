@@ -360,3 +360,22 @@ def test_fail_closed_bootstrap_blocks_prompt_dequeue_without_consuming_queue() -
     assert queue.pending == [("prompt", 1)]
     assert Queue._gpu_seatbelt_fail_closed is True
     assert install_fail_closed_queue(Queue) is False
+
+
+def test_guard_cannot_override_fail_closed_queue_without_restart() -> None:
+    class Executor:
+        async def execute_async(self, prompt, prompt_id, extra_data=None, execute_outputs=None):
+            return None
+
+    class Queue:
+        def get(self, timeout: float | None = None):
+            return None
+
+    install_fail_closed_queue(Queue)
+    guard = ComfyUIGuard()
+    try:
+        guard.install(Executor, Queue, FakeCoordinator())
+    except RuntimeError as exc:
+        assert "restart" in str(exc)
+    else:
+        raise AssertionError("Guard install unexpectedly bypassed fail-closed queue")
