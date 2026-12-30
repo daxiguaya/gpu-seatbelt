@@ -61,5 +61,5 @@ def test_load_runtime_config_rejects_boolean_reserve_mib(tmp_path) -> None:
         json.dumps({"proxy_control_token": "secret", "reserve_mib": True}),
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="reserve_mib"):
+    with pytest.raises(TypeError, match="reserve_mib"):
         load_runtime_config(path)
