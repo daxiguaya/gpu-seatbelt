@@ -19,6 +19,9 @@ class FakeStrata:
         self.calls.append("health")
         return self.healthy
 
+    async def wait_until_idle(self, *, timeout):
+        self.calls.append("idle")
+
     async def recover_expert_cache(self, *, minimum_restore_ratio, timeout):
         self.calls.append("restore")
         if self.fail_restore:
@@ -201,7 +204,7 @@ def test_recovery_refuses_cache_residency_failure_without_manual_reload(
 
     assert gate.calls == ["close", "health"]
     assert gate.accepting is False
-    assert strata.calls == []
+    assert strata.calls == ["idle"]
     assert json.loads(state_path.read_text())["state"] == "faulted"
 
 
