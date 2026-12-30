@@ -151,6 +151,10 @@ class ComfyUIGuard:
         coordinator: HandoffCoordinator,
     ) -> bool:
         """Patch PromptExecutor and PromptQueue once; return False if already installed."""
+        if getattr(queue_class, "_gpu_seatbelt_fail_closed", False):
+            raise RuntimeError(
+                "ComfyUI queue is fail-closed; restart after fixing GPU Seatbelt bootstrap"
+            )
         executor_installed = getattr(executor_class, "_gpu_seatbelt_guard_installed", False)
         queue_installed = getattr(queue_class, "_gpu_seatbelt_guard_installed", False)
         if executor_installed and queue_installed:
