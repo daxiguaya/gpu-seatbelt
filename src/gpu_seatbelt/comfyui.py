@@ -67,36 +67,37 @@ def _cuda_free_mib(payload: JsonObject) -> float:
     devices = payload.get("devices")
     if not isinstance(devices, list) or not devices:
         raise ComfyUIAdapterError("ComfyUI /system_stats has no device list")
-    values: list[float] = []
-    for device in devices:
-        if not isinstance(device, dict):
-            continue
-        device_type = str(device.get("type", "")).lower()
-        if device_type not in {"cuda", "gpu"}:
-            continue
-        # ComfyUI's vram_free is total reclaimable capacity: driver-free VRAM
-        # plus unused memory held by PyTorch's allocator. torch_vram_free reports
-        # only the allocator's unused cache and can stay near zero with
-        # cudaMallocAsync even when substantial device memory is available.
-        free = device.get("vram_free")
-        if (
-            not isinstance(free, (int, float))
-            or isinstance(free, bool)
-            or float(free) < 0
-        ):
-            # Compatibility fallback for older/custom /system_stats payloads.
-            free = device.get("torch_vram_free")
-        if (
-            not isinstance(free, (int, float))
-            or isinstance(free, bool)
-            or float(free) < 0
-        ):
-            raise ComfyUIAdapterError("CUDA device has no valid numeric VRAM-free field")
-        values.append(float(free) / _MIB)
-    if not values:
-        raise ComfyUIAdapterError("No CUDA VRAM-free metric was found")
-    return sum(values)
 
+    # ComfyUI v0.49.0 puts its primary device first in /system_stats.devices.
+    # Summing every CUDA card can falsely prove release when only a secondary
+    # card has free VRAM, while ComfyUI's primary card is still occupied.
+    primary = next(
+        (
+            device
+            for device in devices
+            if isinstance(device, dict)
+            and str(device.get("type", "")).lower() in {"cuda", "gpu"}
+        ),
+        None,
+    )
+    if primary is None:
+        raise ComfyUIAdapterError("No CUDA VRAM-free metric was found")
+
+    free = primary.get("vram_free")
+    if (
+        not isinstance(free, (int, float))
+        or isinstance(free, bool)
+        or float(free) < 0
+    ):
+        # Compatibility fallback for older/custom /system_stats payloads.
+        free = primary.get("torch_vram_free")
+    if (
+        not isinstance(free, (int, float))
+        or isinstance(free, bool)
+        or float(free) < 0
+    ):
+        raise ComfyUIAdapterError("Primary CUDA device has no valid numeric VRAM-free field")
+    return float(free) / _MIB
 
 class ComfyUIAdapter:
     """Drains all visible queue entries, then frees and verifies CUDA memory."""
