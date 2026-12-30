@@ -20,6 +20,10 @@ class RecoveryError(RuntimeError):
     """Raised when fault recovery cannot prove safe Strata ownership."""
 
 
+def _is_zero_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value == 0
+
+
 def _write_state(path: Path, state: SeatState, *, reason: str | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
@@ -93,8 +97,8 @@ async def recover_faulted_to_strata(
         gate_status = await proxy_gate.read_health()
         if (
             gate_status.get("accepting_generations") is not False
-            or gate_status.get("in_flight") != 0
-            or gate_status.get("waiters") != 0
+            or not _is_zero_count(gate_status.get("in_flight"))
+            or not _is_zero_count(gate_status.get("waiters"))
         ):
             raise RecoveryError("Proxy Gate is not verified closed and drained")
 
