@@ -112,7 +112,9 @@ def run_recovery(config_path: str, *, engine_reloaded: bool = False) -> int:
     state_path = config.state_path or config.lock_path.with_name(
         config.lock_path.name + ".state.json"
     )
-    strata = StrataElasticAdapter(config.strata_url, enabled=True)
+    strata = StrataElasticAdapter(
+        config.strata_url, enabled=True, api_key=config.strata_api_key
+    )
     proxy_gate = ProxyGateClient(
         config.proxy_control_url, token=config.proxy_control_token
     )
