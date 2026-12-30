@@ -28,6 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--strata-url", default="http://127.0.0.1:8095")
     status.add_argument("--comfyui-url", default="http://127.0.0.1:8188")
     status.add_argument("--timeout", type=float, default=3.0)
+    status.add_argument(
+        "--strata-api-key-env",
+        default="GPU_SEATBELT_STRATA_API_KEY",
+        help="environment variable containing the optional Strata API key",
+    )
     status.add_argument("--json", action="store_true", help="print machine-readable JSON")
     recover = subparsers.add_parser(
         "recover", help="restore Strata ownership from a verified FAULTED state"
@@ -62,11 +67,12 @@ def run_status(
     comfyui_url: str,
     timeout: float,
     as_json: bool = False,
+    strata_api_key: str | None = None,
 ) -> int:
     if timeout <= 0:
         raise ValueError("timeout must be greater than zero")
 
-    strata = probe_strata(strata_url, timeout)
+    strata = probe_strata(strata_url, timeout, api_key=strata_api_key)
     comfyui = probe_comfyui(comfyui_url, timeout)
     strata_summary = summarize_strata(strata)
     comfyui_summary = summarize_comfyui(comfyui)
@@ -140,7 +146,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "status":
         try:
-            return run_status(args.strata_url, args.comfyui_url, args.timeout, args.json)
+            return run_status(
+                args.strata_url,
+                args.comfyui_url,
+                args.timeout,
+                args.json,
+                os.environ.get(args.strata_api_key_env),
+            )
         except ValueError as exc:
             parser.error(str(exc))
     if args.command == "recover":
