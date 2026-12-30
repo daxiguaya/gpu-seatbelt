@@ -115,9 +115,15 @@ async def recover_faulted_to_strata(
         if not await strata.is_healthy():
             raise RecoveryError("Strata is not loaded, Elastic-enabled, and idle")
 
-        restored = await strata.recover_expert_cache(
-            minimum_restore_ratio=minimum_restore_ratio, timeout=timeout
-        )
+        try:
+            restored = await strata.recover_expert_cache(
+                minimum_restore_ratio=minimum_restore_ratio, timeout=timeout
+            )
+        except Exception as exc:
+            if CACHE_STATE_UNTRUSTED_MARKER in str(exc):
+                updated_reason = f"{fault_reason}; recovery: {exc}".strip("; ")
+                _write_state(path, SeatState.FAULTED, reason=updated_reason)
+            raise
         if not await strata.is_healthy():
             raise RecoveryError("Strata health changed after Expert Cache restoration")
         _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
