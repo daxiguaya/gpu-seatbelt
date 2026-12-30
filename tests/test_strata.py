@@ -447,3 +447,16 @@ def test_http_json_sends_optional_strata_bearer_key(monkeypatch) -> None:
         api_key="local-secret",
     )
     assert result == {"status": "ok"}
+
+
+def test_strata_adapter_uses_configured_api_key(monkeypatch) -> None:
+    def fake_urlopen(request, timeout):
+        assert request.get_header("Authorization") == "Bearer adapter-secret"
+        return io.BytesIO(b'{"loaded":true,"activity":{"in_flight":0},"vram":{"elastic":true}}')
+
+    monkeypatch.setattr(strata_module.urllib.request, "urlopen", fake_urlopen)
+    adapter = StrataElasticAdapter(
+        enabled=True, api_key="adapter-secret"
+    )
+    result = asyncio.run(adapter.read_status())
+    assert result["loaded"] is True
