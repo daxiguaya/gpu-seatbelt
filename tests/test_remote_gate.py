@@ -27,6 +27,7 @@ def test_close_and_drain_requires_closed_gate_and_zero_inflight(monkeypatch) -> 
     [
         {"ok": True, "accepting_generations": True, "in_flight": 0},
         {"ok": True, "accepting_generations": False, "in_flight": 1},
+        {"ok": True, "accepting_generations": False, "in_flight": False},
         {"ok": True, "accepting_generations": False},
     ],
 )
