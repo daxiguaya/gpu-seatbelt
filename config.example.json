@@ -1,5 +1,6 @@
 {
   "strata_url": "http://127.0.0.1:8095",
+  "strata_api_key": "",
   "comfyui_url": "http://127.0.0.1:8188",
   "proxy_control_url": "http://127.0.0.1:8096",
   "proxy_control_token": "REPLACE_WITH_A_RANDOM_SECRET",
