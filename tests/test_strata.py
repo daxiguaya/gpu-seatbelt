@@ -371,3 +371,15 @@ def test_non_finite_cache_metric_is_rejected() -> None:
     )
     with pytest.raises(StrataAdapterError, match="must be finite"):
         asyncio.run(adapter.capture_baseline())
+
+
+def test_yield_rejects_zero_free_vram_floor() -> None:
+    adapter = StrataElasticAdapter(enabled=True)
+    with pytest.raises(ValueError, match="verification thresholds"):
+        asyncio.run(
+            adapter.yield_expert_cache(
+                reserve_mib=8000,
+                min_reduction_mib=1024,
+                min_free_vram_mib=0,
+            )
+        )
