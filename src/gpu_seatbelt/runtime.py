@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from dataclasses import dataclass
@@ -34,10 +35,29 @@ class RuntimeConfig:
     gate_drain_timeout: float = 120.0
 
     def __post_init__(self) -> None:
-        if not self.proxy_control_token.strip():
+        if not isinstance(self.proxy_control_token, str) or not self.proxy_control_token.strip():
             raise ValueError("proxy_control_token must not be empty")
-        if self.reserve_mib < 0:
-            raise ValueError("reserve_mib must be non-negative")
+        if (
+            isinstance(self.reserve_mib, bool)
+            or not isinstance(self.reserve_mib, int)
+            or self.reserve_mib < 0
+        ):
+            raise ValueError("reserve_mib must be a non-negative integer")
+        numeric_options = {
+            "min_cache_reduction_mib": self.min_cache_reduction_mib,
+            "min_free_vram_mib": self.min_free_vram_mib,
+            "min_comfyui_release_mib": self.min_comfyui_release_mib,
+            "cache_restore_ratio": self.cache_restore_ratio,
+            "operation_timeout": self.operation_timeout,
+            "gate_drain_timeout": self.gate_drain_timeout,
+        }
+        for name, value in numeric_options.items():
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ):
+                raise ValueError(f"{name} must be a finite number")
         if self.min_cache_reduction_mib <= 0 or self.min_free_vram_mib < 0:
             raise ValueError("invalid Strata VRAM verification thresholds")
         if self.min_comfyui_release_mib <= 0:
@@ -53,6 +73,21 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
     payload: Any = json.loads(config_path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise TypeError("runtime config must be a JSON object")
+
+    reserve_mib = payload.get("reserve_mib", 8000)
+    if isinstance(reserve_mib, bool) or not isinstance(reserve_mib, int):
+        raise ValueError("reserve_mib in runtime config must be a JSON integer")
+
+    def finite_number(name: str, default: float) -> float:
+        value = payload.get(name, default)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(f"{name} in runtime config must be a finite number")
+        return float(value)
+
     return RuntimeConfig(
         strata_url=payload.get("strata_url", "http://127.0.0.1:8095"),
         comfyui_url=payload.get("comfyui_url", "http://127.0.0.1:8188"),
@@ -62,13 +97,13 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
             "lock_path", r"E:/AI/Data/GPUSeatbelt/gpu-seatbelt.lock"
         )),
         state_path=Path(payload["state_path"]) if payload.get("state_path") else None,
-        reserve_mib=int(payload.get("reserve_mib", 8000)),
-        min_cache_reduction_mib=float(payload.get("min_cache_reduction_mib", 1024)),
-        min_free_vram_mib=float(payload.get("min_free_vram_mib", 4096)),
-        min_comfyui_release_mib=float(payload.get("min_comfyui_release_mib", 64)),
-        cache_restore_ratio=float(payload.get("cache_restore_ratio", 0.9)),
-        operation_timeout=float(payload.get("operation_timeout", 60)),
-        gate_drain_timeout=float(payload.get("gate_drain_timeout", 120)),
+        reserve_mib=reserve_mib,
+        min_cache_reduction_mib=finite_number("min_cache_reduction_mib", 1024),
+        min_free_vram_mib=finite_number("min_free_vram_mib", 4096),
+        min_comfyui_release_mib=finite_number("min_comfyui_release_mib", 64),
+        cache_restore_ratio=finite_number("cache_restore_ratio", 0.9),
+        operation_timeout=finite_number("operation_timeout", 60),
+        gate_drain_timeout=finite_number("gate_drain_timeout", 120),
     )
 
 
