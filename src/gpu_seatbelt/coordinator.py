@@ -252,8 +252,14 @@ class HandoffCoordinator:
 
     def _persist_state(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        journal: dict[str, Any] = {
+            "version": 1,
+            "state": self.machine.state.value,
+        }
+        if self.machine.events:
+            journal["reason"] = self.machine.events[-1].reason
         payload = json.dumps(
-            {"version": 1, "state": self.machine.state.value},
+            journal,
             ensure_ascii=False,
             sort_keys=True,
         )
