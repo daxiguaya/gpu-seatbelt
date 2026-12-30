@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import time
 import urllib.error
 import urllib.request
@@ -87,6 +88,7 @@ def _cuda_free_mib(payload: JsonObject) -> float:
     if (
         not isinstance(free, (int, float))
         or isinstance(free, bool)
+        or not math.isfinite(float(free))
         or float(free) < 0
     ):
         # Compatibility fallback for older/custom /system_stats payloads.
