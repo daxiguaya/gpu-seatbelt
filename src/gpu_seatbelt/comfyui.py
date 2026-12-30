@@ -85,13 +85,10 @@ def _cuda_free_mib(payload: JsonObject) -> float:
         raise ComfyUIAdapterError("No CUDA VRAM-free metric was found")
 
     free = primary.get("vram_free")
-    if (
-        not isinstance(free, (int, float))
-        or isinstance(free, bool)
-        or not math.isfinite(float(free))
-        or float(free) < 0
-    ):
-        # Compatibility fallback for older/custom /system_stats payloads.
+    if free is None:
+        # Compatibility fallback only when the total metric is absent.
+        # A negative/non-finite total metric is an explicit invalid reading;
+        # never replace it with a more optimistic allocator-cache value.
         free = primary.get("torch_vram_free")
     if (
         not isinstance(free, (int, float))
@@ -99,7 +96,9 @@ def _cuda_free_mib(payload: JsonObject) -> float:
         or not math.isfinite(float(free))
         or float(free) < 0
     ):
-        raise ComfyUIAdapterError("Primary CUDA device has no valid numeric VRAM-free field")
+        raise ComfyUIAdapterError(
+            "Primary CUDA device has no valid numeric VRAM-free field"
+        )
     return float(free) / _MIB
 
 class ComfyUIAdapter:
