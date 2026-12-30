@@ -100,7 +100,7 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
             "lock_path", r"E:/AI/Data/GPUSeatbelt/gpu-seatbelt.lock"
         )),
         state_path=Path(payload["state_path"]) if payload.get("state_path") else None,
-        strata_api_key=payload.get("strata_api_key") or None,
+        strata_api_key=strata_api_key,
         reserve_mib=reserve_mib,
         min_cache_reduction_mib=finite_number("min_cache_reduction_mib", 1024),
         min_free_vram_mib=finite_number("min_free_vram_mib", 4096),
