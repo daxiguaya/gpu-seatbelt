@@ -72,9 +72,12 @@ class ProxyGateClient:
 
     @staticmethod
     def _require_closed(result: dict[str, Any]) -> None:
+        in_flight = result.get("in_flight")
         if (
             result.get("accepting_generations") is not False
-            or result.get("in_flight") != 0
+            or isinstance(in_flight, bool)
+            or not isinstance(in_flight, int)
+            or in_flight != 0
         ):
             raise ProxyGateError("proxy gate did not verify closed and drained")
 
