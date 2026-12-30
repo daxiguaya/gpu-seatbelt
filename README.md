@@ -4,13 +4,13 @@
 
 GPU Seatbelt coordinates workloads that need exclusive or carefully managed access to a single GPU. The first integration target is a Windows workstation running:
 
-- [Strata Engine](https://github.com/buyaka/strata) with Elastic VRAM enabled
-- [ComfyUI](https://github.com/comfyanonymous/ComfyUI)
+- [Strata Engine](https://github.com/Niko1221/Strata) with Elastic VRAM enabled
+- [ComfyUI](https://github.com/Comfy-Org/ComfyUI)
 - Open WebUI as the existing user-facing client
 
 The initial goal is to let Strata retain its loaded model while temporarily yielding Expert Cache VRAM to ComfyUI, then restore the cache when GPU ownership returns to Strata.
 
-> **Status: integration prototype.** The fail-closed coordinator, cross-process journal, Strata and ComfyUI adapters, authenticated streaming proxy, remote gate control, and ComfyUI v0.49.0 PromptExecutor Guard bootstrap are implemented with simulated tests. They have not been installed or validated against the live workstation. Do not enable shared-GPU operation yet.
+> **Status: integration prototype with one live smoke test.** A ComfyUI workflow completed on the target workstation (8/8 steps). Its first cleanup handoff exposed a false-negative VRAM check: the adapter read PyTorch allocator cache instead of total reclaimable VRAM. That metric fix is now merged. Repeated full handoffs, `/view` output verification after `/free`, and routing Open WebUI through the proxy are still pending. Do not treat the single successful generation as proof of reliable repeated handoffs.
 
 ## Design goals
 
@@ -48,11 +48,11 @@ The read-only diagnostic command is `gpu-seatbelt status`. The optional `gpu-sea
 
 ## Initial target environment
 
-The first development target is a Windows 11 workstation with an RTX 4080 16 GB, 32 GB system RAM, Strata 0.1.94, and ComfyUI 0.49.0. These are integration-test targets, not hard-coded product requirements.
+The first development target is a Windows workstation with an RTX 4080 16 GB, 32 GB system RAM, Strata Engine 0.1.94 from [Niko1221/Strata](https://github.com/Niko1221/Strata), and ComfyUI 0.49.0 from [Comfy-Org/ComfyUI](https://github.com/Comfy-Org/ComfyUI). These are integration-test targets, not hard-coded product requirements.
 
 ## Development
 
-The Python package includes read-only diagnostics, opt-in resource adapters, a bounded request gate, an optional streaming HTTP proxy, a remote gate-control client, and a ComfyUI Guard runtime. The proxy binds to IPv4 loopback only. Live API schema, Open WebUI routing, actual ComfyUI startup behavior, the new before/after `/view` SHA-256 diagnostic, and repeated GPU handoffs remain unvalidated.
+The Python package includes read-only diagnostics, opt-in resource adapters, a bounded request gate, an optional streaming HTTP proxy, a remote gate-control client, and a ComfyUI Guard runtime. The proxy binds to IPv4 loopback only. The Guard has completed one live workflow smoke test; Open WebUI proxy routing, before/after `/view` SHA-256 verification, and repeated GPU handoffs remain unvalidated.
 
 See `pyproject.toml` for the supported Python version and development commands.
 
