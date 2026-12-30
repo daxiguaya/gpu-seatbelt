@@ -98,18 +98,20 @@ async def recover_faulted_to_strata(
         ):
             raise RecoveryError("Proxy Gate is not verified closed and drained")
 
+        _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
         fault_reason = payload.get("reason", "")
         if (
             CACHE_STATE_UNTRUSTED_MARKER in str(fault_reason)
             and not engine_reloaded
         ):
+            await strata.wait_until_idle(timeout=timeout)
             raise RecoveryError(
-                "Strata reported an Expert Cache residency failure. Do not retry "
-                "reserve_mib on this engine: unload and load the model in Strata "
-                "first, then rerun recovery with --engine-reloaded."
+                "Strata reported an Expert Cache residency failure. ComfyUI is "
+                "verified stopped and Strata is idle. Stop any direct Strata clients, "
+                "unload and load the model in Strata, then rerun recovery with "
+                "--engine-reloaded."
             )
 
-        _require_comfyui_stopped(comfyui_url, min(timeout, 5.0))
         if not await strata.is_healthy():
             raise RecoveryError("Strata is not loaded, Elastic-enabled, and idle")
 
