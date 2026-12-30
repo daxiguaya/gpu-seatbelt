@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
 import urllib.error
 import urllib.request
@@ -54,7 +55,26 @@ def _number(payload: JsonObject, key: str) -> float:
     values = _values_for_key(payload, key)
     if len(values) != 1 or isinstance(values[0], bool) or not isinstance(values[0], (int, float)):
         raise StrataAdapterError(f"status must contain exactly one numeric {key!r} field")
-    return float(values[0])
+    number = float(values[0])
+    if not math.isfinite(number):
+        raise StrataAdapterError(f"status field {key!r} must be finite")
+    return number
+
+
+def _loaded_elastic_idle(payload: JsonObject) -> bool:
+    """Require the live model, Elastic VRAM support, and an idle inference queue."""
+    return (
+        _values_for_key(payload, "loaded") == [True]
+        and _values_for_key(payload, "elastic") == [True]
+        and _number(payload, "in_flight") == 0
+    )
+
+
+def _require_vram_success(payload: JsonObject, operation: str) -> None:
+    # Strata documents HTTP 200 with status='not loaded' as a non-operation.
+    if payload.get("status") != "ok":
+        status = payload.get("status", "missing")
+        raise StrataAdapterError(f"Strata did not {operation}: VRAM endpoint status={status!r}")
 
 
 class StrataElasticAdapter:
@@ -90,13 +110,7 @@ class StrataElasticAdapter:
 
     async def is_healthy(self) -> bool:
         status = await self.read_status()
-        loaded = _values_for_key(status, "loaded")
-        return (
-            len(loaded) == 1
-            and loaded[0] is True
-            and _number(status, "in_flight") == 0
-            and _values_for_key(status, "elastic") == [True]
-        )
+        return _loaded_elastic_idle(status)
 
     @property
     def baseline_cache_mib(self) -> float | None:
@@ -114,27 +128,24 @@ class StrataElasticAdapter:
             raise StrataAdapterError("capture the initial Strata cache baseline first")
         status = await self.read_status()
         return (
-            _number(status, "in_flight") == 0
+            _loaded_elastic_idle(status)
             and _number(status, "expert_cache_mib")
             >= self._baseline_cache_mib * minimum_ratio
         )
 
     async def capture_baseline(self) -> float:
         status = await self.read_status()
+        if not _loaded_elastic_idle(status):
+            raise StrataAdapterError(
+                "cannot capture Strata VRAM baseline unless the model is loaded, Elastic-enabled, and idle"
+            )
         cache_values = _values_for_key(status, "expert_cache_mib")
         full_values = _values_for_key(status, "expert_cache_full_mib")
         if not cache_values or not full_values:
-            if _number(status, "in_flight") != 0:
-                raise StrataAdapterError(
-                    "cannot initialize Strata VRAM baseline while requests are active"
-                )
             measured = await self._request(
                 "POST", "/v1/vram", {"reserve_mib": None}
             )
-            if measured.get("status") != "ok":
-                raise StrataAdapterError(
-                    "Strata did not apply the startup VRAM reserve while capturing baseline"
-                )
+            _require_vram_success(measured, "apply the startup VRAM reserve while capturing baseline")
             cache = _number(measured, "expert_cache_mib")
             full = _number(measured, "expert_cache_full_mib")
             _number(measured, "vram_free_mib")
@@ -154,11 +165,7 @@ class StrataElasticAdapter:
         if not 0 < minimum_restore_ratio <= 1:
             raise ValueError("minimum_restore_ratio must be in (0, 1]")
         before = await self.read_status()
-        if (
-            _values_for_key(before, "loaded") != [True]
-            or _values_for_key(before, "elastic") != [True]
-            or _number(before, "in_flight") != 0
-        ):
+        if not _loaded_elastic_idle(before):
             raise StrataAdapterError(
                 "recovery requires a loaded Elastic Strata engine with no in-flight requests"
             )
@@ -173,10 +180,10 @@ class StrataElasticAdapter:
             response = await self._request(
                 "POST", "/v1/vram", {"reserve_mib": None}
             )
-            if response.get("status") not in (None, "ok"):
-                raise StrataAdapterError(
-                    "Strata rejected VRAM initialization during fault recovery"
-                ) from status_error
+            try:
+                _require_vram_success(response, "initialize VRAM metrics during fault recovery")
+            except StrataAdapterError as response_status_error:
+                raise response_status_error from status_error
             try:
                 full = _number(response, "expert_cache_full_mib")
                 current = _number(response, "expert_cache_mib")
@@ -190,8 +197,7 @@ class StrataElasticAdapter:
             response = await self._request(
                 "POST", "/v1/vram", {"reserve_mib": None}
             )
-            if response.get("status") not in (None, "ok"):
-                raise StrataAdapterError("Strata rejected the Expert Cache recovery request")
+            _require_vram_success(response, "restore the Expert Cache during fault recovery")
         if full <= 0 or current <= 0 or current > full + 16:
             raise StrataAdapterError("Strata returned invalid Expert Cache capacity values")
         restored = await self._wait_for(
@@ -217,14 +223,25 @@ class StrataElasticAdapter:
         timeout: float = 30.0,
     ) -> JsonObject:
         self._require_enabled()
-        if reserve_mib < 0 or min_reduction_mib <= 0 or min_free_vram_mib < 0:
+        if (
+            isinstance(reserve_mib, bool)
+            or not isinstance(reserve_mib, int)
+            or reserve_mib < 0
+            or not math.isfinite(min_reduction_mib)
+            or min_reduction_mib <= 0
+            or not math.isfinite(min_free_vram_mib)
+            or min_free_vram_mib < 0
+        ):
             raise ValueError("invalid VRAM verification thresholds")
         if self._baseline_cache_mib is None:
             await self.capture_baseline()
-        await self._request("POST", "/v1/vram", {"reserve_mib": reserve_mib})
+        response = await self._request(
+            "POST", "/v1/vram", {"reserve_mib": reserve_mib}
+        )
+        _require_vram_success(response, "apply the Expert Cache yield request")
         return await self._wait_for(
             lambda status: (
-                _number(status, "in_flight") == 0
+                _loaded_elastic_idle(status)
                 and _number(status, "expert_cache_mib")
                 <= self._baseline_cache_mib - min_reduction_mib
                 and _number(status, "vram_free_mib") >= min_free_vram_mib
@@ -241,10 +258,11 @@ class StrataElasticAdapter:
             raise StrataAdapterError("capture the initial Strata cache baseline before restore")
         if not 0 < minimum_restore_ratio <= 1:
             raise ValueError("minimum_restore_ratio must be in (0, 1]")
-        await self._request("POST", "/v1/vram", {"reserve_mib": None})
+        response = await self._request("POST", "/v1/vram", {"reserve_mib": None})
+        _require_vram_success(response, "restore the Expert Cache")
         return await self._wait_for(
             lambda status: (
-                _number(status, "in_flight") == 0
+                _loaded_elastic_idle(status)
                 and _number(status, "expert_cache_mib")
                 >= self._baseline_cache_mib * minimum_restore_ratio
             ),
