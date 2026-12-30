@@ -39,7 +39,7 @@ Exit criteria: all transition logic is testable without a GPU or running Strata/
 - [x] Test 409, 503, partial resize below the free-VRAM floor, malformed/non-finite metrics, and timeout.
 - [ ] Integration test with explicit manual approval.
 
-Current implementation: `StrataElasticAdapter` is implemented with injectable transport and simulated tests. Error-status, partial-resize, and live payload behavior still need further coverage.
+Current implementation: `StrataElasticAdapter` is implemented with injectable transport and simulated tests for documented 409/503 errors, partial resize below the configured minimum, stale/unloaded status, and non-finite metrics. Live target-machine payload capture and an explicit manual approval/integration test remain pending.
 
 Exit criteria: repeated yield/restore cycles complete without unloading the Strata model and without corrupting cache state.
 
