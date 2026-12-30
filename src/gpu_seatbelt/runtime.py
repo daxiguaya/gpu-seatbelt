@@ -76,7 +76,7 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
 
     reserve_mib = payload.get("reserve_mib", 8000)
     if isinstance(reserve_mib, bool) or not isinstance(reserve_mib, int):
-        raise ValueError("reserve_mib in runtime config must be a JSON integer")
+        raise TypeError("reserve_mib in runtime config must be a JSON integer")
 
     def finite_number(name: str, default: float) -> float:
         value = payload.get(name, default)
