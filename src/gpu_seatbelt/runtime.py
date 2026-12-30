@@ -91,6 +91,10 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
             raise ValueError(f"{name} in runtime config must be a finite number")
         return float(value)
 
+    strata_api_key = payload.get("strata_api_key")
+    if strata_api_key == "":
+        strata_api_key = None
+
     return RuntimeConfig(
         strata_url=payload.get("strata_url", "http://127.0.0.1:8095"),
         comfyui_url=payload.get("comfyui_url", "http://127.0.0.1:8188"),
