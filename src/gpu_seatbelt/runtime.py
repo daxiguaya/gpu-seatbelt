@@ -58,7 +58,7 @@ class RuntimeConfig:
                 or not math.isfinite(value)
             ):
                 raise ValueError(f"{name} must be a finite number")
-        if self.min_cache_reduction_mib <= 0 or self.min_free_vram_mib < 0:
+        if self.min_cache_reduction_mib <= 0 or self.min_free_vram_mib <= 0:
             raise ValueError("invalid Strata VRAM verification thresholds")
         if self.min_comfyui_release_mib <= 0:
             raise ValueError("min_comfyui_release_mib must be positive")
