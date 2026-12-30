@@ -54,8 +54,11 @@ class FakeGate:
         self.accepting = True
 
 
-def write_fault(path):
-    path.write_text(json.dumps({"version": 1, "state": "faulted"}), encoding="utf-8")
+def write_fault(path, reason=None):
+    payload = {"version": 1, "state": "faulted"}
+    if reason:
+        payload["reason"] = reason
+    path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def test_recovery_restores_then_opens_gate(tmp_path, monkeypatch):
@@ -168,3 +171,66 @@ def test_gate_open_failure_refaults_journal(tmp_path, monkeypatch):
         )
     assert json.loads(state_path.read_text())["state"] == "faulted"
     assert gate.accepting is False
+
+
+def test_recovery_refuses_cache_residency_failure_without_manual_reload(
+    tmp_path, monkeypatch
+):
+    state_path = tmp_path / "state.json"
+    reason = (
+        "ComfyUI session start failed: StrataAdapterError: "
+        "STRATA_CACHE_STATE_UNTRUSTED: the driver refused to release an expert-cache segment"
+    )
+    write_fault(state_path, reason=reason)
+    monkeypatch.setattr(
+        "gpu_seatbelt.recovery._require_comfyui_stopped", lambda *_: None
+    )
+    strata = FakeStrata()
+    gate = FakeGate()
+
+    with pytest.raises(RecoveryError, match="unload and load the model"):
+        asyncio.run(
+            recover_faulted_to_strata(
+                lock=InterProcessLock(tmp_path / "gpu.lock"),
+                state_path=state_path,
+                strata=strata,
+                comfyui_url="http://127.0.0.1:8188",
+                proxy_gate=gate,
+            )
+        )
+
+    assert gate.calls == ["close", "health"]
+    assert gate.accepting is False
+    assert strata.calls == []
+    assert json.loads(state_path.read_text())["state"] == "faulted"
+
+
+def test_recovery_after_manual_engine_reload_requires_explicit_flag(
+    tmp_path, monkeypatch
+):
+    state_path = tmp_path / "state.json"
+    reason = (
+        "ComfyUI session start failed: StrataAdapterError: "
+        "STRATA_CACHE_STATE_UNTRUSTED: VRAM: refilling the cache failed"
+    )
+    write_fault(state_path, reason=reason)
+    monkeypatch.setattr(
+        "gpu_seatbelt.recovery._require_comfyui_stopped", lambda *_: None
+    )
+    strata = FakeStrata()
+    gate = FakeGate()
+
+    result = asyncio.run(
+        recover_faulted_to_strata(
+            lock=InterProcessLock(tmp_path / "gpu.lock"),
+            state_path=state_path,
+            strata=strata,
+            comfyui_url="http://127.0.0.1:8188",
+            proxy_gate=gate,
+            engine_reloaded=True,
+        )
+    )
+
+    assert result["state"] == "strata_active"
+    assert strata.calls == ["health", "restore", "health"]
+    assert gate.accepting is True
