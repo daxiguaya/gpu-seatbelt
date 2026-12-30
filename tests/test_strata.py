@@ -431,3 +431,19 @@ def test_ordinary_strata_vram_400_does_not_require_cache_rebuild(monkeypatch) ->
             "POST", "http://127.0.0.1:8095/v1/vram", {"reserve_mib": None}, 1
         )
     assert "STRATA_CACHE_STATE_UNTRUSTED" not in str(exc.value)
+
+
+def test_http_json_sends_optional_strata_bearer_key(monkeypatch) -> None:
+    def fake_urlopen(request, timeout):
+        assert request.get_header("Authorization") == "Bearer local-secret"
+        return io.BytesIO(b'{"status":"ok"}')
+
+    monkeypatch.setattr(strata_module.urllib.request, "urlopen", fake_urlopen)
+    result = strata_module._http_json(
+        "GET",
+        "http://127.0.0.1:8095/v1/status",
+        None,
+        1,
+        api_key="local-secret",
+    )
+    assert result == {"status": "ok"}
