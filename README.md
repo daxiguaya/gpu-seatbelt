@@ -36,6 +36,8 @@ See [Architecture](docs/architecture.md), [Development Plan](docs/development-pl
 
 The read-only diagnostic command is `gpu-seatbelt status`. The optional `gpu-seatbelt proxy` command starts the loopback HTTP proxy; do not start it for live GPU sharing until the installation and rollback procedure has been reviewed.
 
+Fault recovery is explicit and requires ComfyUI to be stopped. If the fault journal contains `STRATA_CACHE_STATE_UNTRUSTED`, stop direct Strata clients as well, wait for Strata to become idle, unload and reload the model in Strata, then run `gpu-seatbelt recover --config <config.json> --engine-reloaded`. The flag confirms a manual reload; it does not perform one.
+
 ## Safety principles
 
 - Never infer successful release from an HTTP success code alone.
