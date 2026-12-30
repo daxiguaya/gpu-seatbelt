@@ -185,3 +185,61 @@ def test_view_change_after_release_is_reported() -> None:
                 "result.png", minimum_free_increase_mib=64, timeout=1, queue_safe=safe
             )
         )
+
+def test_memory_metric_prefers_total_reclaimable_vram_over_torch_cache() -> None:
+    payload = {
+        "devices": [
+            {
+                "type": "cuda",
+                "vram_free": 14995 * _MIB,
+                "torch_vram_free": 24 * _MIB,
+            }
+        ]
+    }
+    assert _cuda_free_mib(payload) == 14995
+
+
+def test_memory_metric_falls_back_when_total_vram_free_is_missing() -> None:
+    payload = {
+        "devices": [
+            {
+                "type": "cuda",
+                "torch_vram_free": 24 * _MIB,
+            }
+        ]
+    }
+    assert _cuda_free_mib(payload) == 24
+
+
+def test_release_verification_uses_total_reclaimable_vram_delta() -> None:
+    stats = [
+        {"devices": [{"type": "cuda", "vram_free": 7 * 1024 * _MIB,
+                      "torch_vram_free": 24 * _MIB}]},
+        {"devices": [{"type": "cuda", "vram_free": 7 * 1024 * _MIB,
+                      "torch_vram_free": 24 * _MIB}]},
+        {"devices": [{"type": "cuda", "vram_free": 8 * 1024 * _MIB,
+                      "torch_vram_free": 24 * _MIB}]},
+        {"devices": [{"type": "cuda", "vram_free": 8 * 1024 * _MIB,
+                      "torch_vram_free": 24 * _MIB}]},
+    ]
+
+    def transport(method, url, body, timeout):
+        if url.endswith("/system_stats"):
+            return stats.pop(0)
+        if method == "POST" and url.endswith("/free"):
+            return {"ok": True}
+        raise AssertionError(f"unexpected request: {method} {url}")
+
+    async def safe() -> bool:
+        return True
+
+    adapter = ComfyUIAdapter(
+        enabled=True, poll_interval=0.001, transport=transport
+    )
+    result = asyncio.run(
+        adapter.free_models_and_verify(
+            minimum_free_increase_mib=512, timeout=1, queue_safe=safe
+        )
+    )
+    assert _cuda_free_mib(result) == 8 * 1024
+
