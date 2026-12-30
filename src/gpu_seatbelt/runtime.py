@@ -26,6 +26,7 @@ class RuntimeConfig:
     proxy_control_token: str
     lock_path: Path
     state_path: Path | None = None
+    strata_api_key: str | None = None
     reserve_mib: int = 8000
     min_cache_reduction_mib: float = 1024.0
     min_free_vram_mib: float = 4096.0
@@ -37,6 +38,8 @@ class RuntimeConfig:
     def __post_init__(self) -> None:
         if not isinstance(self.proxy_control_token, str) or not self.proxy_control_token.strip():
             raise ValueError("proxy_control_token must not be empty")
+        if self.strata_api_key is not None and not isinstance(self.strata_api_key, str):
+            raise ValueError("strata_api_key must be a string when configured")
         if (
             isinstance(self.reserve_mib, bool)
             or not isinstance(self.reserve_mib, int)
@@ -97,6 +100,7 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
             "lock_path", r"E:/AI/Data/GPUSeatbelt/gpu-seatbelt.lock"
         )),
         state_path=Path(payload["state_path"]) if payload.get("state_path") else None,
+        strata_api_key=payload.get("strata_api_key") or None,
         reserve_mib=reserve_mib,
         min_cache_reduction_mib=finite_number("min_cache_reduction_mib", 1024),
         min_free_vram_mib=finite_number("min_free_vram_mib", 4096),
@@ -162,7 +166,9 @@ def _write_fault_state(config: RuntimeConfig, reason: str) -> None:
 def build_runtime(
     config: RuntimeConfig, executor_class: type, queue_class: type
 ) -> HandoffRuntime:
-    strata = StrataElasticAdapter(config.strata_url, enabled=True)
+    strata = StrataElasticAdapter(
+        config.strata_url, enabled=True, api_key=config.strata_api_key
+    )
     comfyui = ComfyUIAdapter(config.comfyui_url, enabled=True)
     proxy_gate = ProxyGateClient(config.proxy_control_url, token=config.proxy_control_token)
     # Close admission before installing the executor hook. If bootstrap fails,
