@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -30,11 +31,8 @@ _state_path = Path(
 
 
 def _mark_startup_fault(reason: str) -> None:
-    _state_path.parent.mkdir(parents=True, exist_ok=True)
-    _state_path.write_text(
-        json.dumps({"version": 1, "state": "faulted", "reason": reason}),
-        encoding="utf-8",
-    )
+    # Close the remote admission gate before writing the journal. If disk I/O
+    # fails, the proxy must still be closed.
     token = os.environ.get("GPU_SEATBELT_PROXY_TOKEN")
     if token:
         request = urllib.request.Request(
@@ -51,6 +49,55 @@ def _mark_startup_fault(reason: str) -> None:
                 pass
         except Exception:
             logger.exception("Could not close running GPU Seatbelt proxy during startup failure")
+
+    _state_path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=_state_path.name + ".", suffix=".tmp", dir=_state_path.parent
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(
+                {"version": 1, "state": "faulted", "reason": reason},
+                stream,
+                ensure_ascii=False,
+            )
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, _state_path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _fail_closed_startup(reason: str) -> None:
+    # A missing or broken config must not leave ComfyUI accepting workflows
+    # without the coordinator hook. Returning None from PromptQueue.get keeps
+    # jobs queued while still allowing the worker to process maintenance flags.
+    try:
+        import execution
+
+        from gpu_seatbelt.comfyui_guard import install_fail_closed_queue
+
+        installed = install_fail_closed_queue(execution.PromptQueue)
+        logger.critical(
+            "GPU Seatbelt startup failed; ComfyUI prompt queue is %s: %s",
+            "blocked" if installed else "already protected",
+            reason,
+        )
+    except Exception:
+        logger.exception(
+            "GPU Seatbelt could not install the fail-closed PromptQueue hook; "
+            "manual intervention is required before running workflows"
+        )
+
+    try:
+        _mark_startup_fault(reason)
+    except Exception:
+        logger.exception("Could not persist GPU Seatbelt FAULTED startup state")
 
 
 if _config_path.is_file():
@@ -72,10 +119,12 @@ if _config_path.is_file():
 
         asyncio.get_running_loop().create_task(_activate_runtime())
     except Exception as exc:
-        _mark_startup_fault(f"ComfyUI Guard bootstrap failed: {type(exc).__name__}: {exc}")
+        _fail_closed_startup(
+            f"ComfyUI Guard bootstrap failed: {type(exc).__name__}: {exc}"
+        )
         raise
 else:
-    _mark_startup_fault(f"runtime config file not found: {_config_path}")
+    _fail_closed_startup(f"runtime config file not found: {_config_path}")
     logger.error("GPU Seatbelt Guard not installed; config file not found: %s", _config_path)
 
 NODE_CLASS_MAPPINGS = {}
