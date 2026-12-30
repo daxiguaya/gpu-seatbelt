@@ -34,7 +34,7 @@ Responsibilities:
 - allow explicitly approved read-only health/status routes;
 - never buffer an entire streaming response merely to count it.
 
-The proxy must not assume that changing an Open WebUI model URL is sufficient until the exact Open WebUI configuration path is verified. Direct clients that bypass the proxy remain outside its protection and must be documented.
+The proxy must not assume that changing an Open WebUI model URL is sufficient until the exact Open WebUI configuration path is verified. Direct clients that bypass the proxy remain outside its protection and must be documented. Before enabling shared-GPU handoffs, Open WebUI's Strata connection must target the proxy (default `http://127.0.0.1:8096/v1`), not the Strata server directly (default `http://127.0.0.1:8095/v1`). The proxy is the only component that can hold a request lease for the entire streamed response.
 
 ### Strata Elastic adapter
 
@@ -63,6 +63,8 @@ The Guard wraps the pinned `PromptExecutor.execute_async` method to begin a shar
 In standalone mode the adapter observes `/queue` and waits for an empty queue. In Guard mode the PromptExecutor hook starts one shared ComfyUI ownership session. PromptQueue.task_done detects when no workflow is running; PromptQueue.get then pauses new dequeues while the worker processes /free. This avoids waiting for ComfyUI to unload models from inside the task that prevents its worker from processing the free flag.
 
 Important: ComfyUI `/free` is asynchronous. A successful HTTP response means the request was accepted, not that models have finished unloading or GPU memory has been reclaimed. The adapter must poll observable state and use a timeout. A new job must not race with the release operation.
+
+If the custom-node config is missing or Guard bootstrap fails, the bootstrap installs a deny-all `PromptQueue.get` fallback. Pending prompts remain queued and no workflow starts until ComfyUI is restarted with a valid configuration. This prevents a broken integration from silently becoming a fail-open ComfyUI instance.
 
 ComfyUI internal APIs used by a Guard are version-sensitive. The first implementation targets ComfyUI v0.49.0 (source revision `81ede54`). Its `/system_stats` response puts the primary device first; release verification must use that device's free-VRAM metric rather than summing memory across unrelated GPUs. Keep compatibility code isolated and failure-path tests in place.
 
