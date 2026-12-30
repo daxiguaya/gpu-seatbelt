@@ -61,3 +61,4 @@ See `pyproject.toml` for the supported Python version and development commands.
 ## License
 
 Not selected yet. The project will review the licenses of any reused components before adopting or copying implementation code.
+\n\nOptional Strata API-key support: set `strata_api_key` in the runtime config. The key is sent as a Bearer token to Strata control/status endpoints; protect the config file accordingly. The read-only `status` command can use `--strata-api-key-env` to read the key from an environment variable.\n
