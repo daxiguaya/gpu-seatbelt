@@ -10,9 +10,10 @@ from gpu_seatbelt.recovery import RecoveryError, recover_faulted_to_strata
 
 
 class FakeStrata:
-    def __init__(self, *, healthy=True, fail_restore=False):
+    def __init__(self, *, healthy=True, fail_restore=False, restore_error=None):
         self.healthy = healthy
         self.fail_restore = fail_restore
+        self.restore_error = restore_error
         self.calls = []
 
     async def is_healthy(self):
@@ -24,6 +25,8 @@ class FakeStrata:
 
     async def recover_expert_cache(self, *, minimum_restore_ratio, timeout):
         self.calls.append("restore")
+        if self.restore_error is not None:
+            raise self.restore_error
         if self.fail_restore:
             raise RuntimeError("restore failed")
         return {"expert_cache_mib": 7200, "expert_cache_full_mib": 8000}
@@ -237,3 +240,33 @@ def test_recovery_after_manual_engine_reload_requires_explicit_flag(
     assert result["state"] == "strata_active"
     assert strata.calls == ["health", "restore", "health"]
     assert gate.accepting is True
+
+
+def test_recovery_persists_cache_reload_marker_if_recovery_hits_same_failure(
+    tmp_path, monkeypatch
+):
+    state_path = tmp_path / "state.json"
+    write_fault(state_path, reason="previous unrelated timeout")
+    monkeypatch.setattr(
+        "gpu_seatbelt.recovery._require_comfyui_stopped", lambda *_: None
+    )
+    strata = FakeStrata(
+        restore_error=RuntimeError(
+            "STRATA_CACHE_STATE_UNTRUSTED: refilling the cache failed"
+        )
+    )
+
+    with pytest.raises(RuntimeError, match="STRATA_CACHE_STATE_UNTRUSTED"):
+        asyncio.run(
+            recover_faulted_to_strata(
+                lock=InterProcessLock(tmp_path / "gpu.lock"),
+                state_path=state_path,
+                strata=strata,
+                comfyui_url="http://127.0.0.1:8188",
+                proxy_gate=FakeGate(),
+            )
+        )
+
+    journal = json.loads(state_path.read_text(encoding="utf-8"))
+    assert journal["state"] == "faulted"
+    assert "STRATA_CACHE_STATE_UNTRUSTED" in journal["reason"]
