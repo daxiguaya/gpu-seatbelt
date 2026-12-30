@@ -230,7 +230,7 @@ class StrataElasticAdapter:
             or not math.isfinite(min_reduction_mib)
             or min_reduction_mib <= 0
             or not math.isfinite(min_free_vram_mib)
-            or min_free_vram_mib < 0
+            or min_free_vram_mib <= 0
         ):
             raise ValueError("invalid VRAM verification thresholds")
         if self._baseline_cache_mib is None:
