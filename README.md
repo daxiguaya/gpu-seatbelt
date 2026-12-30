@@ -61,4 +61,10 @@ See `pyproject.toml` for the supported Python version and development commands.
 ## License
 
 Not selected yet. The project will review the licenses of any reused components before adopting or copying implementation code.
-\n\nOptional Strata API-key support: set `strata_api_key` in the runtime config. The key is sent as a Bearer token to Strata control/status endpoints; protect the config file accordingly. The read-only `status` command can use `--strata-api-key-env` to read the key from an environment variable.\n
+
+
+## Configuration
+
+Copy `config.example.json` to the runtime config path and set a unique `proxy_control_token`. The optional `strata_api_key` is sent as a Bearer token to Strata control/status endpoints when API-key protection is enabled; protect the config file accordingly. The read-only `status` command can use `--strata-api-key-env` to read the key from an environment variable.
+
+If you override `state_path`, also set `GPU_SEATBELT_STATE_FILE` to the same absolute path in both the ComfyUI and proxy processes (or pass the same path with the proxy's `--state-file`). Mismatched journals can make the proxy's startup gate state disagree with the coordinator.
