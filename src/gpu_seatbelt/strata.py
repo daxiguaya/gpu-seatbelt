@@ -51,14 +51,19 @@ def _values_for_key(value: Any, wanted: str) -> list[Any]:
     return found
 
 
+def _is_finite_number(value: Any) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+    )
+
+
 def _number(payload: JsonObject, key: str) -> float:
     values = _values_for_key(payload, key)
-    if len(values) != 1 or isinstance(values[0], bool) or not isinstance(values[0], (int, float)):
-        raise StrataAdapterError(f"status must contain exactly one numeric {key!r} field")
-    number = float(values[0])
-    if not math.isfinite(number):
-        raise StrataAdapterError(f"status field {key!r} must be finite")
-    return number
+    if len(values) != 1 or not _is_finite_number(values[0]):
+        raise StrataAdapterError(f"status must contain exactly one finite numeric {key!r} field")
+    return float(values[0])
 
 
 def _loaded_elastic_idle(payload: JsonObject) -> bool:
@@ -227,9 +232,9 @@ class StrataElasticAdapter:
             isinstance(reserve_mib, bool)
             or not isinstance(reserve_mib, int)
             or reserve_mib < 0
-            or not math.isfinite(min_reduction_mib)
+            or not _is_finite_number(min_reduction_mib)
             or min_reduction_mib <= 0
-            or not math.isfinite(min_free_vram_mib)
+            or not _is_finite_number(min_free_vram_mib)
             or min_free_vram_mib <= 0
         ):
             raise ValueError("invalid VRAM verification thresholds")
