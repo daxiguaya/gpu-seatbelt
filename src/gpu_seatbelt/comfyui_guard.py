@@ -206,7 +206,7 @@ class ComfyUIGuard:
                     f"PromptExecutor cancelled: {type(exc).__name__}: {exc}"
                 )
                 raise
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 guard._releasing = True
                 try:
                     await coordinator.abort_comfyui_session(
