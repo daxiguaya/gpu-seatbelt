@@ -35,8 +35,11 @@ def _numeric_field(payload: Any, name: str) -> int | float | None:
     def visit(value: Any) -> None:
         if isinstance(value, dict):
             for key, child in value.items():
-                if key == name and isinstance(child, (int, float)) and not isinstance(child, bool):
-                    matches.append(child)
+                if key == name:
+                    if isinstance(child, (int, float)) and not isinstance(child, bool):
+                        matches.append(child)
+                    else:
+                        visit(child)
                 else:
                     visit(child)
         elif isinstance(value, list):
