@@ -1,8 +1,6 @@
-# Deployment and rollback (not yet live-approved)
+# Deployment and rollback
 
-This is an installation plan for the target Windows workstation. Do not enable
-shared-GPU operation until the remaining live checks in the development plan
-are complete.
+GPU Seatbelt has completed one live Strata → ComfyUI → Strata handoff and a five-minute read-only observation on its development workstation. It remains early access: repeat-cycle, queue-race, crash/restart, and output-byte checks are still pending. Review [Windows deployment and launchers](windows-deployment.md) for configurable PowerShell startup scripts.
 
 ## Components and ports
 
