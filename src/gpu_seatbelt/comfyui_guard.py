@@ -35,12 +35,15 @@ class ComfyUIGuard:
 
     async def _ensure_session(self, coordinator: HandoffCoordinator) -> None:
         async with self._session_start_lock:
-            if self._session_active:
-                return
-            if self._handoff_error is not None:
-                raise RuntimeError(self._handoff_error)
+            # A fault/release latch takes precedence over an earlier active
+            # session flag. Otherwise concurrent or subsequent prompt tasks
+            # could continue executing after an executor-level fault.
             if self._releasing:
                 raise RuntimeError("ComfyUI queue is paused for GPU release")
+            if self._handoff_error is not None:
+                raise RuntimeError(self._handoff_error)
+            if self._session_active:
+                return
             try:
                 await coordinator.begin_comfyui_session()
             except asyncio.CancelledError:
