@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import math
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -95,9 +97,30 @@ def create_proxy_app(
     @app.post("/__seatbelt/gate/close")
     async def close_gate(request: Request) -> dict[str, Any]:
         authorize_control(request)
-        payload = await request.json()
-        timeout = float(payload.get("timeout", 120.0))
-        await gate.close_and_drain(timeout=timeout)
+        body = await request.body()
+        if body:
+            try:
+                payload = json.loads(body)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise HTTPException(status_code=400, detail="request body must be valid JSON") from exc
+            if not isinstance(payload, dict):
+                raise HTTPException(status_code=422, detail="request body must be a JSON object")
+        else:
+            # Keep compatibility with callers that close the gate without a body.
+            payload = {}
+
+        timeout = payload.get("timeout", 120.0)
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="timeout must be a finite positive number",
+            )
+        await gate.close_and_drain(float(timeout))
         return {
             "ok": True,
             "accepting_generations": gate.accepting,
