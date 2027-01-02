@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from gpu_seatbelt.probes import (
     probe_comfyui,
@@ -50,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--state-file",
         default=os.environ.get(
             "GPU_SEATBELT_STATE_FILE",
-            r"E:/AI/Data/GPUSeatbelt/gpu-seatbelt.lock.state.json",
+            str(Path.home() / ".gpu-seatbelt" / "gpu-seatbelt.lock.state.json"),
         ),
         help="shared coordinator state journal (proxy always starts closed until Guard activation)",
     )
