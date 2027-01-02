@@ -133,7 +133,9 @@ class HandoffRuntime:
             self.coordinator.persist_stable_state()
             await self.proxy_gate.open()
             self.guard.complete_startup()
-        except Exception as exc:
+        except BaseException as exc:
+            # Cancellation can race the remote /gate/open request. Close the
+            # remote gate and persist FAULTED before allowing startup to unwind.
             close_failure = ""
             try:
                 await self.proxy_gate.close_and_drain(timeout=120.0)
