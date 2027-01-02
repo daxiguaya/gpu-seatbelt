@@ -120,7 +120,7 @@ def create_proxy_app(
                 status_code=422,
                 detail="timeout must be a finite positive number",
             )
-        await gate.close_and_drain(float(timeout))
+        await gate.close_and_drain(timeout=float(timeout))
         return {
             "ok": True,
             "accepting_generations": gate.accepting,
