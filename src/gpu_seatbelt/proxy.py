@@ -110,17 +110,24 @@ def create_proxy_app(
             payload = {}
 
         timeout = payload.get("timeout", 120.0)
-        if (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout)
-            or timeout <= 0
-        ):
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
             raise HTTPException(
                 status_code=422,
                 detail="timeout must be a finite positive number",
             )
-        await gate.close_and_drain(timeout=float(timeout))
+        try:
+            timeout_value = float(timeout)
+        except OverflowError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="timeout must be a finite positive number",
+            ) from exc
+        if not math.isfinite(timeout_value) or timeout_value <= 0:
+            raise HTTPException(
+                status_code=422,
+                detail="timeout must be a finite positive number",
+            )
+        await gate.close_and_drain(timeout=timeout_value)
         return {
             "ok": True,
             "accepting_generations": gate.accepting,
