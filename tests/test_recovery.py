@@ -45,8 +45,6 @@ class FakeGate:
     async def close_and_drain(self, *, timeout):
         self.calls.append("close")
         self.accepting = False
-        self.in_flight = 0
-        self.waiters = 0
 
     async def read_health(self):
         self.calls.append("health")
