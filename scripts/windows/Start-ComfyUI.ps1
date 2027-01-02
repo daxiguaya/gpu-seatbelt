@@ -50,6 +50,9 @@ function Get-Health { Invoke-RestMethod -Uri $HealthUrl -TimeoutSec 3 }
 function Test-GateClosed($H) {
     return ($H.ok -eq $true -and $H.accepting_generations -eq $false -and $null -ne $H.in_flight -and [int]$H.in_flight -eq 0)
 }
+function Test-GateOpenAndDrained($H) {
+    return ($H.ok -eq $true -and $H.accepting_generations -eq $true -and $null -ne $H.in_flight -and [int]$H.in_flight -eq 0 -and $null -ne $H.waiters -and [int]$H.waiters -eq 0)
+}
 function Close-Gate {
     $Headers = @{ Authorization = "Bearer $Token" }
     Invoke-RestMethod -Uri "$ProxyBase/__seatbelt/gate/close" -Method Post -Headers $Headers -ContentType 'application/json' -Body '{"timeout":120}' -TimeoutSec 135 | Out-Null
@@ -111,12 +114,22 @@ try {
         }
         if ($null -eq $Health -or $Health.ok -ne $true) { throw 'Proxy startup timed out.' }
     }
-    if (@(Get-NetTCPConnection -State Listen -LocalPort $ComfyPort -ErrorAction SilentlyContinue).Count -gt 0) { throw 'ComfyUI is already listening; refusing duplicate startup.' }
+    $ComfyListeners = @(Get-NetTCPConnection -State Listen -LocalPort $ComfyPort -ErrorAction SilentlyContinue)
     if ($CheckOnly) {
-        if (!(Test-GateClosed $Health)) { throw 'CheckOnly requires the proxy gate to be closed and drained.' }
-        Write-Host '[PASS] Preflight passed; no ComfyUI process or gate state was changed.' -ForegroundColor Green
+        if (!(Test-GateOpenAndDrained $Health)) { throw 'Preflight requires a healthy, open, and drained proxy gate.' }
+        if ($ComfyListeners.Count -gt 0) {
+            $Q = Invoke-RestMethod -Uri "$ComfyBase/queue" -TimeoutSec 3
+            if (!(Test-QueueEmpty $Q)) { throw 'ComfyUI is already running but its queue is not empty or response is incomplete.' }
+            if (!(Test-Path $StatePath)) { throw 'ComfyUI is running but the ownership journal is missing.' }
+            $J = Get-Content $StatePath -Raw | ConvertFrom-Json
+            if ($J.version -ne 1 -or $J.state -ne 'strata_active') { throw 'ComfyUI is running but the ownership journal is not strata_active.' }
+            Write-Host '[PASS] Existing ComfyUI / Guard stack is healthy, stable, and idle; no changes made.' -ForegroundColor Green
+        } else {
+            Write-Host '[PASS] Startup prerequisites are healthy; ComfyUI is stopped and the gate remains open. No changes made.' -ForegroundColor Green
+        }
         exit 0
     }
+    if ($ComfyListeners.Count -gt 0) { throw 'ComfyUI is already listening; refusing duplicate startup.' }
     Close-Gate
     $JournalTimeBefore = [datetime]::MinValue
     if (Test-Path $StatePath) { $JournalTimeBefore = (Get-Item $StatePath).LastWriteTimeUtc }
