@@ -84,9 +84,12 @@ try {
     $env:GPU_SEATBELT_CONFIG = [IO.Path]::GetFullPath($ConfigPath)
     $env:GPU_SEATBELT_STATE_FILE = $StatePath
     $env:GPU_SEATBELT_PROXY_TOKEN = $Token
-    if (!(Test-Path $StatePath)) { throw 'Ownership journal is missing.' }
-    $Journal = Get-Content $StatePath -Raw | ConvertFrom-Json
-    if ($Journal.version -ne 1 -or $Journal.state -ne 'strata_active') { throw 'Ownership journal is not strata_active. Manual diagnosis is required.' }
+    if (Test-Path $StatePath) {
+        $Journal = Get-Content $StatePath -Raw | ConvertFrom-Json
+        if ($Journal.version -ne 1 -or $Journal.state -ne 'strata_active') { throw 'Ownership journal is not strata_active. Manual diagnosis is required.' }
+    } else {
+        Write-Host '[INFO] First Guard bootstrap: the ComfyUI Guard will create the initial ownership journal.'
+    }
     $StrataHeaders = @{}
     if ($Cfg.strata_api_key) { $StrataHeaders.Authorization = "Bearer $($Cfg.strata_api_key)" }
     $Strata = Invoke-RestMethod -Uri "$($Cfg.strata_url.TrimEnd('/'))/v1/status" -Headers $StrataHeaders -TimeoutSec 5
@@ -115,7 +118,8 @@ try {
         exit 0
     }
     Close-Gate
-    $JournalTimeBefore = (Get-Item $StatePath).LastWriteTimeUtc
+    $JournalTimeBefore = [datetime]::MinValue
+    if (Test-Path $StatePath) { $JournalTimeBefore = (Get-Item $StatePath).LastWriteTimeUtc }
     New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
     $ComfyArgs = @('-s', 'ComfyUI\main.py', '--windows-standalone-build', '--output-directory', $OutputDirectory, '--disable-auto-launch')
     $ComfyProcess = Start-Process -FilePath $PythonPath -ArgumentList $ComfyArgs -WorkingDirectory $ComfyUIPortablePath -PassThru
