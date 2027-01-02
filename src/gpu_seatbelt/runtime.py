@@ -132,15 +132,20 @@ class HandoffRuntime:
             await self.strata.capture_baseline()
             self.coordinator.persist_stable_state()
             await self.proxy_gate.open()
-        except Exception as exc:
+            self.guard.complete_startup()
+        except BaseException as exc:
+            # Cancellation can race the remote /gate/open request. Close the
+            # remote gate and persist FAULTED before allowing startup to unwind.
             close_failure = ""
             try:
                 await self.proxy_gate.close_and_drain(timeout=120.0)
             except Exception as close_exc:  # noqa: BLE001
                 close_failure = f"; proxy gate closure also failed: {close_exc}"
-            self.coordinator.mark_faulted(
-                f"startup activation failed: {type(exc).__name__}: {exc}{close_failure}"
-            )
+            reason = f"{type(exc).__name__}: {exc}{close_failure}"
+            try:
+                self.coordinator.mark_faulted(f"startup activation failed: {reason}")
+            finally:
+                self.guard.fail_startup(reason)
             raise
 
 
@@ -185,6 +190,9 @@ def build_runtime(
         )
         raise
     guard = ComfyUIGuard()
+    # PromptQueue may start consuming work before the asynchronous activation
+    # task below completes. Install the barrier before exposing the hooks.
+    guard.begin_startup()
 
     async def drain_strata() -> bool:
         await strata.wait_until_idle(timeout=config.gate_drain_timeout)
@@ -242,9 +250,12 @@ def build_runtime(
     try:
         guard.install(executor_class, queue_class, coordinator)
     except Exception as exc:
-        coordinator.mark_faulted(
-            f"ComfyUI Guard installation failed: {type(exc).__name__}: {exc}"
-        )
+        try:
+            coordinator.mark_faulted(
+                f"ComfyUI Guard installation failed: {type(exc).__name__}: {exc}"
+            )
+        finally:
+            guard.fail_startup(f"Guard installation failed: {type(exc).__name__}: {exc}")
         raise
     return HandoffRuntime(coordinator, guard, strata, comfyui, proxy_gate)
 

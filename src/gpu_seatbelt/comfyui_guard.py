@@ -29,11 +29,42 @@ class ComfyUIGuard:
         self._release_task: asyncio.Task[None] | None = None
         self._session_start_lock = asyncio.Lock()
         self._handoff_error: str | None = None
+        self._startup_complete = asyncio.Event()
+        self._startup_complete.set()
+        self._startup_failed = False
+        self._abort_task: asyncio.Task[None] | None = None
+
+    def begin_startup(self) -> None:
+        """Hold prompt execution until runtime activation has verified ownership."""
+        if self._session_active or self._active_workflows:
+            raise RuntimeError("cannot restart Guard activation while workflows are active")
+        self._startup_failed = False
+        self._handoff_error = None
+        self._releasing = False
+        self._startup_complete.clear()
+
+    def complete_startup(self) -> None:
+        """Release the startup barrier only after runtime activation succeeds."""
+        if self._startup_failed:
+            raise RuntimeError("cannot activate a Guard whose startup has failed")
+        self._startup_complete.set()
+
+    def fail_startup(self, reason: str) -> None:
+        """Wake blocked prompt tasks into a fail-closed state after bootstrap failure."""
+        self._startup_failed = True
+        self._handoff_error = f"GPU Seatbelt startup failed: {reason}"
+        self._releasing = True
+        self._startup_complete.set()
 
     async def execution_idle(self) -> bool:
         return self._active_workflows == 0 and self._releasing
 
     async def _ensure_session(self, coordinator: HandoffCoordinator) -> None:
+        # ComfyUI can dequeue prompts while the custom-node activation task is
+        # still running. Never start a handoff until activation has completed.
+        await self._startup_complete.wait()
+        if self._startup_failed:
+            raise RuntimeError(self._handoff_error or "GPU Seatbelt startup failed")
         async with self._session_start_lock:
             # A fault/release latch takes precedence over an earlier active
             # session flag. Otherwise concurrent or subsequent prompt tasks
@@ -230,9 +261,34 @@ class ComfyUIGuard:
                 return None
             return original_get(queue, timeout=timeout)
 
+        async def abort_after_task_done_failure(error: Exception) -> None:
+            try:
+                await coordinator.abort_comfyui_session(
+                    f"PromptQueue.task_done failed: {type(error).__name__}: {error}"
+                )
+            except Exception:
+                logger.exception("GPU Seatbelt could not fault the session after task_done failure")
+
         def guarded_task_done(queue: Any, *args: Any, **kwargs: Any) -> Any:
             guard._queue_instance = queue
-            result = original_task_done(queue, *args, **kwargs)
+            try:
+                result = original_task_done(queue, *args, **kwargs)
+            except Exception as exc:
+                # task_done is part of the ownership lifecycle. If ComfyUI
+                # cannot retire a queue item, do not leave the GPU session
+                # apparently healthy or allow another prompt to start.
+                guard._releasing = True
+                guard._handoff_error = (
+                    f"GPU Seatbelt queue cleanup failed: {type(exc).__name__}: {exc}"
+                )
+                try:
+                    loop = asyncio.get_running_loop()
+                    guard._abort_task = loop.create_task(abort_after_task_done_failure(exc))
+                except RuntimeError:
+                    logger.exception(
+                        "GPU Seatbelt cannot schedule fault handling after task_done failure"
+                    )
+                raise
             if guard._session_active and not guard._releasing:
                 with queue.mutex:
                     no_running_items = not queue.currently_running

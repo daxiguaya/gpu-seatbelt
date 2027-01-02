@@ -432,3 +432,97 @@ def test_guard_cannot_override_fail_closed_queue_without_restart() -> None:
         assert "restart" in str(exc)
     else:
         raise AssertionError("Guard install unexpectedly bypassed fail-closed queue")
+
+
+def test_guard_waits_for_startup_activation_before_handoff() -> None:
+    class Executor:
+        async def execute_async(self, value: str) -> str:
+            return value.upper()
+
+    class Queue(FakeQueue):
+        pass
+
+    async def scenario() -> None:
+        coordinator = FakeCoordinator()
+        guard = ComfyUIGuard()
+        guard.begin_startup()
+        assert guard.install(Executor, Queue, coordinator) is True
+        executor = Executor()
+        queue = Queue()
+        queue.currently_running[61] = ("startup-race", 61)
+
+        task = asyncio.create_task(executor.execute_async("ready"))
+        await asyncio.sleep(0)
+        assert coordinator.begin_calls == 0
+        assert not task.done()
+
+        guard.complete_startup()
+        assert await task == "READY"
+        assert coordinator.begin_calls == 1
+        queue.task_done(61, {}, None)
+        await asyncio.sleep(0)
+        assert coordinator.end_calls == 1
+
+    asyncio.run(scenario())
+
+
+def test_guard_startup_failure_rejects_dequeued_prompt() -> None:
+    class Executor:
+        async def execute_async(
+            self, prompt, prompt_id, extra_data=None, execute_outputs=None
+        ):
+            raise AssertionError("workflow graph must not execute after startup failure")
+
+        def add_message(self, run, event, data, broadcast):
+            run.status_messages.append((event, data))
+
+    class Queue(FakeQueue):
+        pass
+
+    async def scenario() -> None:
+        coordinator = FakeCoordinator()
+        guard = ComfyUIGuard()
+        guard.begin_startup()
+        assert guard.install(Executor, Queue, coordinator) is True
+        guard.fail_startup("activation probe failed")
+        run = await Executor().execute_async({}, "startup-62", {"client_id": "client"}, [])
+        assert run.success is False
+        assert "activation probe failed" in run.status_messages[0][1]["exception_message"]
+        assert coordinator.begin_calls == 0
+        assert guard._releasing is True
+
+    asyncio.run(scenario())
+
+
+def test_task_done_failure_faults_session_and_keeps_queue_paused() -> None:
+    class Executor:
+        async def execute_async(self, value: str) -> str:
+            return value
+
+    class BrokenQueue(FakeQueue):
+        def task_done(self, *args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("queue bookkeeping failed")
+
+    async def scenario() -> None:
+        coordinator = FakeCoordinator()
+        guard = install_guard(Executor, BrokenQueue, coordinator)
+        executor = Executor()
+        queue = BrokenQueue()
+        queue.currently_running[71] = ("active", 71)
+        await executor.execute_async("running")
+
+        try:
+            queue.task_done(71, {}, None)
+        except RuntimeError as exc:
+            assert "queue bookkeeping failed" in str(exc)
+        else:
+            raise AssertionError("original task_done error was swallowed")
+
+        assert guard._releasing is True
+        assert guard._handoff_error is not None
+        assert guard._abort_task is not None
+        await guard._abort_task
+        assert coordinator.abort_calls == 1
+        assert queue.get(timeout=0) is None
+
+    asyncio.run(scenario())
