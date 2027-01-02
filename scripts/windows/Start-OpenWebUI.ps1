@@ -50,8 +50,13 @@ function Test-QueueEmpty($Q) {
 }
 
 try {
-    foreach ($P in @($ConfigPath, $ComfyLauncherPath, $OpenWebUIExecutable, $StrataWorkingDirectory, $StrataProfile, (Join-Path $ComfyUIPortablePath 'ComfyUI\main.py'))) {
+    foreach ($P in @($ConfigPath, $ComfyLauncherPath, $OpenWebUIExecutable, (Join-Path $ComfyUIPortablePath 'ComfyUI\main.py'))) {
         if (!(Test-Path $P)) { throw "Required path missing: $P" }
+    }
+    if ($StartStrata) {
+        foreach ($P in @($StrataWorkingDirectory, $StrataProfile)) {
+            if ([string]::IsNullOrWhiteSpace($P) -or !(Test-Path $P)) { throw "StartStrata requires a valid path: $P" }
+        }
     }
     $Cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
     $StrataUrl = $Cfg.strata_url.TrimEnd('/')
