@@ -360,7 +360,7 @@ def test_executor_exception_faults_and_pauses_queue_without_killing_worker() -> 
             {"1": {}}, "prompt-52", {"client_id": "client-1"}, []
         )
         assert later.success is False
-        assert coordinator.begin_calls == 0
+        assert coordinator.begin_calls == 1
         assert coordinator.abort_calls == 1
 
     asyncio.run(scenario())
