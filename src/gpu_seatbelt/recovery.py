@@ -28,6 +28,28 @@ def _is_nonnegative_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _numeric_field(payload: Any, name: str) -> int | float | None:
+    """Return one unambiguous numeric field from a nested status payload."""
+    matches: list[int | float] = []
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key == name:
+                    if isinstance(child, (int, float)) and not isinstance(child, bool):
+                        matches.append(child)
+                    else:
+                        visit(child)
+                else:
+                    visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    visit(payload)
+    return matches[0] if len(matches) == 1 else None
+
+
 def _write_state(path: Path, state: SeatState, *, reason: str | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
@@ -163,8 +185,8 @@ async def recover_faulted_to_strata(
 
         return {
             "state": SeatState.STRATA_ACTIVE.value,
-            "expert_cache_mib": restored.get("expert_cache_mib"),
-            "expert_cache_full_mib": restored.get("expert_cache_full_mib"),
+            "expert_cache_mib": _numeric_field(restored, "expert_cache_mib"),
+            "expert_cache_full_mib": _numeric_field(restored, "expert_cache_full_mib"),
             "proxy_gate_accepting": True,
         }
     finally:

@@ -29,7 +29,13 @@ class FakeStrata:
             raise self.restore_error
         if self.fail_restore:
             raise RuntimeError("restore failed")
-        return {"expert_cache_mib": 7200, "expert_cache_full_mib": 8000}
+        return {
+            "service": "strata",
+            "vram": {
+                "expert_cache_mib": 7200,
+                "expert_cache_full_mib": 8000,
+            },
+        }
 
 
 class FakeGate:
@@ -96,6 +102,8 @@ def test_recovery_restores_then_opens_gate(tmp_path, monkeypatch):
     result = recover(tmp_path, state_path, monkeypatch, strata=strata, gate=gate)
 
     assert result["state"] == "strata_active"
+    assert result["expert_cache_mib"] == 7200
+    assert result["expert_cache_full_mib"] == 8000
     assert strata.calls == ["health", "restore", "health"]
     assert gate.calls == ["close", "health", "open", "health"]
     assert gate.accepting is True
