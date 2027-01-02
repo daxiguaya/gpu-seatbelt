@@ -4,8 +4,8 @@ param(
     [Parameter(Mandatory = $true)][string]$ComfyUIPortablePath,
     [Parameter(Mandatory = $true)][string]$OpenWebUIExecutable,
     [Parameter(Mandatory = $true)][string]$OpenWebUIDataDirectory,
-    [Parameter(Mandatory = $true)][string]$StrataWorkingDirectory,
-    [Parameter(Mandatory = $true)][string]$StrataProfile,
+    [string]$StrataWorkingDirectory,
+    [string]$StrataProfile,
     [string]$ComfyLauncherPath = (Join-Path $PSScriptRoot 'Start-ComfyUI.ps1'),
     [string]$OpenWebUIUrl = 'http://127.0.0.1:8080',
     [switch]$StartStrata
