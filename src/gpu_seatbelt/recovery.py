@@ -24,6 +24,10 @@ def _is_zero_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value == 0
 
 
+def _is_nonnegative_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _write_state(path: Path, state: SeatState, *, reason: str | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
@@ -61,6 +65,16 @@ def _require_comfyui_stopped(base_url: str, timeout: float) -> None:
         raise RecoveryError(
             f"ComfyUI stop could not be verified (not a connection-refused result): {result.error}"
         )
+
+
+def _require_gate_open(result: dict[str, Any]) -> None:
+    """Verify admission is open without assuming no request raced the health read."""
+    if (
+        result.get("accepting_generations") is not True
+        or not _is_nonnegative_count(result.get("in_flight"))
+        or not _is_nonnegative_count(result.get("waiters"))
+    ):
+        raise RecoveryError("Proxy Gate open state could not be verified")
 
 
 async def recover_faulted_to_strata(
@@ -136,12 +150,10 @@ async def recover_faulted_to_strata(
         try:
             await proxy_gate.open()
             opened = await proxy_gate.read_health()
-            if (
-                opened.get("accepting_generations") is not True
-                or opened.get("in_flight") != 0
-                or opened.get("waiters") != 0
-            ):
-                raise RecoveryError("Proxy Gate open state could not be verified")
+            # Requests may legitimately enter immediately after open(). A
+            # non-zero in_flight/waiters count is therefore not a recovery
+            # failure; validate counter types/ranges, not that they stay zero.
+            _require_gate_open(opened)
         except Exception:
             try:
                 await proxy_gate.close_and_drain(timeout=gate_drain_timeout)
