@@ -141,7 +141,11 @@ if _config_path.is_file():
             try:
                 await _runtime.activate()
                 logger.warning("GPU Seatbelt Guard installed and proxy admission activated")
-            except Exception:
+            except asyncio.CancelledError:
+                _runtime.guard.fail_startup("activation task was cancelled")
+                raise
+            except Exception as exc:
+                _runtime.guard.fail_startup(f"{type(exc).__name__}: {exc}")
                 logger.exception("GPU Seatbelt startup activation failed; proxy remains closed")
 
         asyncio.get_running_loop().create_task(_activate_runtime())
