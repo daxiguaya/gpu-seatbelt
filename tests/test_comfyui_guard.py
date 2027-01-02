@@ -434,7 +434,6 @@ def test_guard_cannot_override_fail_closed_queue_without_restart() -> None:
         raise AssertionError("Guard install unexpectedly bypassed fail-closed queue")
 
 
-
 def test_guard_waits_for_startup_activation_before_handoff() -> None:
     class Executor:
         async def execute_async(self, value: str) -> str:
