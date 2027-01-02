@@ -20,7 +20,7 @@ GPU Seatbelt treats this as an ownership and concurrency problem:
 - Keep the Strata model loaded; resize its Elastic Expert Cache through the Strata VRAM API.
 - Stop new Strata generation requests and drain active streamed responses before yielding.
 - Give ComfyUI GPU access only after the Strata transition is verified.
-- Wait for Completions and ComfyUI's asynchronous /free operation before restoring Strata.
+- Wait for ComfyUI's execution queue to drain and its asynchronous /free operation to complete before restoring Strata.
 - Reopen generation admission only after the restored state is observed.
 - Fail closed when ownership is uncertain. No automatic journal deletion or speculative recovery.
 
