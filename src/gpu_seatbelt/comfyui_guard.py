@@ -35,12 +35,15 @@ class ComfyUIGuard:
 
     async def _ensure_session(self, coordinator: HandoffCoordinator) -> None:
         async with self._session_start_lock:
-            if self._session_active:
-                return
-            if self._handoff_error is not None:
-                raise RuntimeError(self._handoff_error)
+            # A fault/release latch takes precedence over an earlier active
+            # session flag. Otherwise concurrent or subsequent prompt tasks
+            # could continue executing after an executor-level fault.
             if self._releasing:
                 raise RuntimeError("ComfyUI queue is paused for GPU release")
+            if self._handoff_error is not None:
+                raise RuntimeError(self._handoff_error)
+            if self._session_active:
+                return
             try:
                 await coordinator.begin_comfyui_session()
             except asyncio.CancelledError:
@@ -203,7 +206,7 @@ class ComfyUIGuard:
                     f"PromptExecutor cancelled: {type(exc).__name__}: {exc}"
                 )
                 raise
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 guard._releasing = True
                 try:
                     await coordinator.abort_comfyui_session(
@@ -211,7 +214,13 @@ class ComfyUIGuard:
                     )
                 except Exception:
                     logger.exception("GPU Seatbelt failed to mark executor failure as faulted")
-                raise
+                # Keep the ownership state FAULTED and the queue paused, but
+                # let ComfyUI's worker call task_done() for this item. Re-raising
+                # here terminates prompt_worker_loop when task.result() observes
+                # the failed task, preventing later maintenance/cleanup work.
+                return guard._failed_prompt_run(
+                    executor, original_execute, args, kwargs, exc
+                )
             finally:
                 guard._active_workflows -= 1
 

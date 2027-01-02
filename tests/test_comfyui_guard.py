@@ -313,6 +313,59 @@ def test_handoff_failure_returns_failed_prompt_run_and_keeps_queue_paused() -> N
     asyncio.run(scenario())
 
 
+def test_executor_exception_faults_and_pauses_queue_without_killing_worker() -> None:
+    class Executor:
+        async def execute_async(
+            self, prompt, prompt_id, extra_data=None, execute_outputs=None
+        ):
+            raise RuntimeError("unexpected executor failure")
+
+        def add_message(self, run, event, data, broadcast):
+            run.status_messages.append((event, data))
+
+    class Queue(FakeQueue):
+        pass
+
+    async def scenario() -> None:
+        coordinator = FakeCoordinator()
+        guard = install_guard(Executor, Queue, coordinator)
+        executor = Executor()
+        queue = Queue()
+        queue.currently_running[51] = ("prompt", 51)
+        queue.pending.append(("next", 52))
+
+        run = await executor.execute_async(
+            {"1": {}}, "prompt-51", {"client_id": "client-1"}, []
+        )
+
+        assert run.success is False
+        assert run.prompt_id == "prompt-51"
+        assert run.client_id == "client-1"
+        assert run.status_messages[0][0] == "execution_error"
+        assert "unexpected executor failure" in run.status_messages[0][1]["exception_message"]
+        assert coordinator.abort_calls == 1
+        assert guard._active_workflows == 0
+        assert guard._releasing is True
+
+        # Match ComfyUI's prompt_worker cleanup path. The worker can finish
+        # this item and continue its loop, but the Guard blocks the next one.
+        queue.task_done(51, run.history_result, status={"status_str": "error"})
+        assert 51 not in queue.currently_running
+        assert queue.get(timeout=0) is None
+        assert queue.pending == [("next", 52)]
+
+        # A subsequent executor call remains fail-closed without re-entering
+        # the GPU handoff or executing its graph.
+        later = await executor.execute_async(
+            {"1": {}}, "prompt-52", {"client_id": "client-1"}, []
+        )
+        assert later.success is False
+        assert coordinator.begin_calls == 1
+        assert coordinator.abort_calls == 1
+
+    asyncio.run(scenario())
+
+
 def test_concurrent_handoff_failures_are_latched_once() -> None:
     class Executor:
         async def execute_async(
