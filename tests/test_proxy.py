@@ -174,6 +174,7 @@ def test_gate_close_rejects_non_object_json_without_changing_gate(body: bytes) -
         b'{"timeout": NaN}',
         b'{"timeout": Infinity}',
         b'{"timeout": 1e309}',
+        b'{"timeout": ' + b"9" * 1000 + b'}',
     ],
 )
 def test_gate_close_rejects_invalid_timeout_without_changing_gate(body: bytes) -> None:
