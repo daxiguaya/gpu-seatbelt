@@ -4,6 +4,7 @@ import asyncio
 import json
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from gpu_seatbelt.gate import StrataRequestGate
@@ -124,3 +125,71 @@ def test_proxy_blocks_unallowlisted_mutating_strata_endpoints() -> None:
             assert calls == []
     finally:
         asyncio.run(upstream_client.aclose())
+
+
+def test_authenticated_gate_close_accepts_empty_body_with_default_timeout() -> None:
+    gate = StrataRequestGate()
+    app = create_proxy_app(
+        "http://strata.local",
+        gate,
+        control_token="test-secret",
+    )
+    headers = {"Authorization": "Bearer test-secret"}
+    with TestClient(app) as client:
+        response = client.post("/__seatbelt/gate/close", content=b"", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["accepting_generations"] is False
+        assert gate.accepting is False
+
+
+@pytest.mark.parametrize("body", [b"{", b"not-json"])
+def test_gate_close_rejects_malformed_json_without_changing_gate(body: bytes) -> None:
+    gate = StrataRequestGate()
+    app = create_proxy_app("http://strata.local", gate, control_token="test-secret")
+    headers = {"Authorization": "Bearer test-secret"}
+    with TestClient(app) as client:
+        response = client.post("/__seatbelt/gate/close", content=body, headers=headers)
+        assert response.status_code == 400
+        assert gate.accepting is True
+
+
+@pytest.mark.parametrize("body", [b"null", b"[]", b'"text"', b"1"])
+def test_gate_close_rejects_non_object_json_without_changing_gate(body: bytes) -> None:
+    gate = StrataRequestGate()
+    app = create_proxy_app("http://strata.local", gate, control_token="test-secret")
+    headers = {"Authorization": "Bearer test-secret"}
+    with TestClient(app) as client:
+        response = client.post("/__seatbelt/gate/close", content=body, headers=headers)
+        assert response.status_code == 422
+        assert gate.accepting is True
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"timeout": true}',
+        b'{"timeout": "1"}',
+        b'{"timeout": 0}',
+        b'{"timeout": -1}',
+        b'{"timeout": NaN}',
+        b'{"timeout": Infinity}',
+        b'{"timeout": 1e309}',
+    ],
+)
+def test_gate_close_rejects_invalid_timeout_without_changing_gate(body: bytes) -> None:
+    gate = StrataRequestGate()
+    app = create_proxy_app("http://strata.local", gate, control_token="test-secret")
+    headers = {"Authorization": "Bearer test-secret"}
+    with TestClient(app) as client:
+        response = client.post("/__seatbelt/gate/close", content=body, headers=headers)
+        assert response.status_code == 422
+        assert gate.accepting is True
+
+
+def test_gate_close_authorizes_before_parsing_request_body() -> None:
+    gate = StrataRequestGate()
+    app = create_proxy_app("http://strata.local", gate, control_token="test-secret")
+    with TestClient(app) as client:
+        response = client.post("/__seatbelt/gate/close", content=b"{")
+        assert response.status_code == 401
+        assert gate.accepting is True
