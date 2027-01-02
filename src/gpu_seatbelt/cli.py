@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
             "GPU_SEATBELT_STATE_FILE",
             r"E:/AI/Data/GPUSeatbelt/gpu-seatbelt.lock.state.json",
         ),
-        help="shared coordinator state journal; non-active or invalid state starts closed",
+        help="shared coordinator state journal (proxy always starts closed until Guard activation)",
     )
     proxy.add_argument(
         "--token-env",

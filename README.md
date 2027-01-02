@@ -34,7 +34,7 @@ The initial goal is to let Strata retain its loaded model while temporarily yiel
 
 See [Architecture](docs/architecture.md), [Development Plan](docs/development-plan.md), and [Read-only diagnostics](docs/read-only-diagnostics.md).
 
-The read-only diagnostic command is `gpu-seatbelt status`. The optional `gpu-seatbelt proxy` command starts the loopback HTTP proxy; do not start it for live GPU sharing until the installation and rollback procedure has been reviewed.
+The read-only diagnostic command is `gpu-seatbelt status`. The optional `gpu-seatbelt proxy` command starts the loopback HTTP proxy. Every proxy process starts with generation admission closed, regardless of the persisted journal; only the live ComfyUI Guard startup sequence opens admission after verifying Strata health and capturing its baseline. Start the proxy before ComfyUI so Guard can authenticate and manage the gate. Without a successfully activated Guard, Open WebUI requests through the proxy remain blocked.
 
 Fault recovery is explicit and requires ComfyUI to be stopped. If the fault journal contains `STRATA_CACHE_STATE_UNTRUSTED`, stop direct Strata clients as well, wait for Strata to become idle, unload and reload the model in Strata, then run `gpu-seatbelt recover --config <config.json> --engine-reloaded`. The flag confirms a manual reload; it does not perform one.
 
