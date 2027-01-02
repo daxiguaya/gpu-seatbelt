@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory = $true)][string]$ComfyUIPortablePath,
     [Parameter(Mandatory = $true)][string]$OpenWebUIExecutable,
     [Parameter(Mandatory = $true)][string]$OpenWebUIDataDirectory,
+    [string]$OutputDirectory,
     [string]$StrataWorkingDirectory,
     [string]$StrataProfile,
     [string]$ComfyLauncherPath = (Join-Path $PSScriptRoot 'Start-ComfyUI.ps1'),
@@ -11,6 +12,7 @@ param(
     [switch]$StartStrata
 )
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($OutputDirectory)) { $OutputDirectory = Join-Path $ComfyUIPortablePath 'output' }
 
 function Get-ValuesByKey {
     param($Node, [string]$Name, $List = $null)
@@ -97,7 +99,7 @@ try {
     $ComfyListeners = @(Get-NetTCPConnection -State Listen -LocalPort $ComfyPort -ErrorAction SilentlyContinue)
     if ($ComfyListeners.Count -gt 0 -and $ProxyListeners.Count -eq 0) { throw 'ComfyUI is listening but the proxy is absent. Refusing automatic recovery.' }
     if ($ComfyListeners.Count -eq 0) {
-        $ChildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ComfyLauncherPath, '-ComfyUIPortablePath', $ComfyUIPortablePath, '-ConfigPath', $ConfigPath, '-NoBrowser')
+        $ChildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ComfyLauncherPath, '-ComfyUIPortablePath', $ComfyUIPortablePath, '-ConfigPath', $ConfigPath, '-OutputDirectory', $OutputDirectory, '-NoBrowser')
         & powershell.exe @ChildArgs
         if ($LASTEXITCODE -ne 0) { throw "ComfyUI launcher failed with exit code $LASTEXITCODE." }
     } else {
