@@ -211,7 +211,13 @@ class ComfyUIGuard:
                     )
                 except Exception:
                     logger.exception("GPU Seatbelt failed to mark executor failure as faulted")
-                raise
+                # Keep the ownership state FAULTED and the queue paused, but
+                # let ComfyUI's worker call task_done() for this item. Re-raising
+                # here terminates prompt_worker_loop when task.result() observes
+                # the failed task, preventing later maintenance/cleanup work.
+                return guard._failed_prompt_run(
+                    executor, original_execute, args, kwargs, exc
+                )
             finally:
                 guard._active_workflows -= 1
 
