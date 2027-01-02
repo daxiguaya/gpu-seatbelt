@@ -58,7 +58,7 @@ Example ComfyUI launch:
 
 Example unified stack launch (provide your actual paths):
 
-    .\scripts\windows\Start-OpenWebUI.ps1 -ComfyUIPortablePath "D:\Apps\ComfyUI_windows_portable" -OpenWebUIExecutable "D:\Apps\OpenWebUI\Scripts\open-webui.exe" -OpenWebUIDataDirectory "D:\Data\OpenWebUI" -StrataWorkingDirectory "D:\Apps\Strata" -StrataProfile "D:\Apps\Strata\profile.json"
+    .\scripts\windows\Start-OpenWebUI.ps1 -ComfyUIPortablePath "D:\Apps\ComfyUI_windows_portable" -OpenWebUIExecutable "D:\Apps\OpenWebUI\Scripts\open-webui.exe" -OpenWebUIDataDirectory "D:\Data\OpenWebUI" -OutputDirectory "D:\Data\ComfyUI-Output" -StrataWorkingDirectory "D:\Apps\Strata" -StrataProfile "D:\Apps\Strata\profile.json"
 
 Add -StartStrata only when the Strata CLI is installed and the supplied working directory/profile are valid. Without it, the launcher waits for an already-running Strata instance. The unified launcher invokes the ComfyUI launcher synchronously and checks its exit code; it does not wait for the lifetime of the ComfyUI process tree.
 
@@ -77,7 +77,7 @@ Add -StartStrata only when the Strata CLI is installed and the supplied working 
 
 - Optionally starts Strata when -StartStrata is supplied.
 - Waits for Strata to become loaded, Elastic-enabled, and idle.
-- Starts ComfyUI through the ComfyUI launcher when needed, then verifies the proxy, journal, Guard, and queue.
+- Starts ComfyUI through the ComfyUI launcher when needed, passes through the configurable output directory (defaults to <ComfyUI portable>\output), then verifies the proxy, journal, Guard, and queue.
 - Starts Open WebUI only when its health endpoint is not already healthy.
 - Does not configure or start Ollama, and does not rewrite Open WebUI's model connections.
 
